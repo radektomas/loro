@@ -983,7 +983,7 @@ export function PaywallScreen({
             </View>
             <View style={styles.benefit}>
               <IconTile glyph="✓" tint="mint" size={multi ? 42 : 34} />
-              <Text style={[styles.benefitText, multi && styles.benefitTextBig]}>Every word you save, trained until it sticks</Text>
+              <Text style={[styles.benefitText, multi && styles.benefitTextBig]}>Every word you save comes back until it sticks</Text>
             </View>
             <View style={styles.benefit}>
               <IconTile glyph="★︎" tint="amber" size={multi ? 42 : 34} />
