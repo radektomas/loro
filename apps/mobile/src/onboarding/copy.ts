@@ -31,8 +31,15 @@
     lyrics hero): the headline says the outcome, the line under it says how. */
 export const HOOK = {
   title: 'Understand real Spanish.',
-  body: 'Learn from real people talking. Tap any word you don’t get.',
-  cta: 'Empezar',
+  /** Empty since 2026-11-10 (Radek: "this text away"); was "Learn from real
+      people talking. Tap any word you don’t get." HookStep renders nothing
+      for an empty body. */
+  body: '',
+  /** English since 2026-11-10 (Radek: "the button shouldn't be Empezar but
+      Start or something everybody will get even if they don't know any
+      Spanish"). The first button is the one place a Spanish word can cost
+      a user, because they have not been told yet what it means. */
+  cta: 'Start',
 };
 
 // ------------------------------------------------------------ 2. motivation
@@ -197,8 +204,17 @@ export const FREQUENCY = {
     { id: 'serious', label: 'As much as I can', body: '20 minutes or more.', minutes: '20+', es: 'mucho' },
   ],
   /** Under the empty week, before anything is picked. */
-  pickPrompt: 'Pick a pace. You can change it anytime.',
+  pickPrompt: 'You can change it anytime.',
   cta: 'Continuar',
+  /** The button until an answer is picked (2026-11-10): it says what is
+      missing instead of sitting there greyed out. */
+  pickCta: 'Pick one above',
+  /** Ticked when the screen opens (2026-12-01), so most people only tap
+      Continuar. Must be one of the option ids. */
+  suggested: 'daily',
+  /** Under the suggested option's label: Loro's suggestion, not a claim
+      about what other people pick. */
+  suggestedTag: 'Recommended',
 };
 
 // ------------------------------------------------------- 10. fluency goal

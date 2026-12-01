@@ -440,7 +440,10 @@ function FrequencyStep({ state, update, next, isCurrent }: StepProps) {
    * the button moves on (Radek, 2026-10-27). Picked locally and committed
    * once, like the multi-selects, so a change of mind writes nothing.
    */
-  const [picked, setPicked] = useState<string | null>(state.frequency);
+  /* "Every day" is ticked on arrival (Radek, 2026-12-01: "make that more
+     smooth and easy for users to choose"): the screen reads as a suggestion
+     with Continuar ready, and any other pace is still one tap away. */
+  const [picked, setPicked] = useState<string | null>(state.frequency ?? FREQUENCY.suggested);
   const commit = () => {
     if (!picked) return;
     setFrequency(picked);
@@ -450,7 +453,7 @@ function FrequencyStep({ state, update, next, isCurrent }: StepProps) {
     next();
   };
   return (
-    <Screen footer={<PrimaryButton label={FREQUENCY.cta} onPress={commit} disabled={!picked} />}>
+    <Screen footer={<PrimaryButton label={picked ? FREQUENCY.cta : FREQUENCY.pickCta} onPress={commit} disabled={!picked} />}>
       <LoroSays line={(picked && LORO_LINES.frequency[picked]) || LORO_LINES.frequency.open} active={isCurrent} />
       <Title>{FREQUENCY.title}</Title>
       <Body>{FREQUENCY.body}</Body>

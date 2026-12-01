@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
+import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -134,8 +135,41 @@ export function Backdrop({ width, height }: { width: number; height: number }) {
         );
       })}
       {/* one soft light, high and a little left, where the titles sit */}
-      <Glow tint="mint" size={width * 1.6} x={-width * 0.45} y={-width * 0.95} strength={1.6} />
+      <SoftGlow size={width * 1.6} x={-width * 0.45} y={-width * 0.95} />
     </View>
+  );
+}
+
+/**
+ * THE BACKDROP'S LIGHT AS ONE SMOOTH GRADIENT (2026-11-10, Radek: "why is
+ * there a cut … like a cut of colour"). It was <Glow>: five stacked
+ * circles at 7% mint each, whose hard edges showed as rings across the
+ * top of every onboarding screen and the paywall. react-native-svg is in
+ * the binary now (it was not when Glow was written), so the same light is
+ * drawn as a radial gradient. The stops are the old rings' own strength
+ * at the middle of each band, 1 − 0.928^rings, so the look is unchanged
+ * and only the edges are gone.
+ */
+const GLOW_STOPS: [number, number][] = [
+  [0, 0.31],
+  [0.375, 0.258],
+  [0.535, 0.2],
+  [0.71, 0.139],
+  [0.9, 0.072],
+  [1, 0],
+];
+function SoftGlow({ size, x, y }: { size: number; x: number; y: number }) {
+  return (
+    <Svg pointerEvents="none" width={size} height={size} style={{ left: x, position: 'absolute', top: y }}>
+      <Defs>
+        <RadialGradient id="backdropGlow" cx="50%" cy="50%" r="50%">
+          {GLOW_STOPS.map(([offset, opacity]) => (
+            <Stop key={offset} offset={offset} stopColor={ACCENT} stopOpacity={opacity} />
+          ))}
+        </RadialGradient>
+      </Defs>
+      <Circle cx={size / 2} cy={size / 2} r={size / 2} fill="url(#backdropGlow)" />
+    </Svg>
   );
 }
 

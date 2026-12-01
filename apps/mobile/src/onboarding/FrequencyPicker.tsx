@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
   interpolateColor,
@@ -9,7 +9,7 @@ import Animated, {
   withDelay,
   withTiming,
 } from 'react-native-reanimated';
-import { ACCENT, CARD, MUTED, ON_ACCENT, TEXT } from './chrome';
+import { ACCENT, ChoiceCard, MUTED, ON_ACCENT, TEXT } from './chrome';
 import { FREQUENCY } from './copy';
 
 /**
@@ -22,6 +22,14 @@ import { FREQUENCY } from './copy';
  *
  * The minutes-a-week line is the option's own copy multiplied out, the same
  * arithmetic as the plan screen's WEEKLY_MINUTES (steps.tsx), never a claim.
+ *
+ * MADE IDIOT-PROOF 2026-11-10 (Radek: "we need to make it more idiot
+ * proof"). The answers are now three full-width cards at the top, the same
+ * ChoiceCard the level screen uses, each saying its minutes in a tile and
+ * in words, so what to tap is the first thing on the screen. The week moved
+ * under them and is only a picture of the answer: its day circles looked
+ * like buttons and did nothing when tapped. The button under the screen
+ * says what is missing until something is picked (steps.tsx).
  */
 
 const DAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
@@ -48,7 +56,24 @@ export function FrequencyPicker({
   const week = picked ? weeklyMinutes[picked] : null;
   return (
     <View>
-      <View style={styles.weekCard}>
+      <View style={styles.options} accessibilityRole="radiogroup">
+        {FREQUENCY.options.map((o) => {
+          const on = picked === o.id;
+          return (
+            <ChoiceCard
+              key={o.id}
+              label={o.label}
+              es={o.es}
+              body={o.id === FREQUENCY.suggested ? FREQUENCY.suggestedTag : undefined}
+              selected={on}
+              icon={<MinutesTile minutes={o.minutes} on={on} />}
+              onPress={() => onPick(o.id)}
+            />
+          );
+        })}
+      </View>
+
+      <View style={styles.weekCard} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         <View style={styles.days}>
           {DAYS.map((d, i) => (
             <Day key={i} letter={d} on={lit.includes(i)} strong={strong} order={lit.indexOf(i)} />
@@ -64,12 +89,16 @@ export function FrequencyPicker({
           )}
         </Text>
       </View>
+    </View>
+  );
+}
 
-      <View style={styles.columns} accessibilityRole="radiogroup">
-        {FREQUENCY.options.map((o) => (
-          <Column key={o.id} minutes={o.minutes} label={o.label} es={o.es} on={picked === o.id} onPress={() => onPick(o.id)} />
-        ))}
-      </View>
+/** The answer's minutes in the card's icon slot: "10 / MIN", mint when picked. */
+function MinutesTile({ minutes, on }: { minutes: string; on: boolean }) {
+  return (
+    <View style={[styles.minTile, on && styles.minTileOn]}>
+      <Text style={[styles.minNum, on && styles.minOn]}>{minutes}</Text>
+      <Text style={[styles.minUnit, on && styles.minOn]}>MIN</Text>
     </View>
   );
 }
@@ -106,42 +135,26 @@ function Day({ letter, on, strong, order }: { letter: string; on: boolean; stron
   );
 }
 
-function Column({ minutes, label, es, on, onPress }: { minutes: string; label: string; es: string; on: boolean; onPress: () => void }) {
-  const reduced = useReducedMotion();
-  const v = useSharedValue(on ? 1 : 0);
-  useEffect(() => {
-    v.value = withTiming(on ? 1 : 0, { duration: reduced ? 0 : 240, easing: Easing.out(Easing.cubic) });
-  }, [on, reduced, v]);
-  const box = useAnimatedStyle(() => ({
-    backgroundColor: interpolateColor(v.value, [0, 1], [CARD, 'rgba(94,230,168,0.12)']),
-    borderColor: interpolateColor(v.value, [0, 1], ['rgba(242,245,243,0.06)', 'rgba(94,230,168,0.6)']),
-  }));
-  const num = useAnimatedStyle(() => ({ color: interpolateColor(v.value, [0, 1], [TEXT, ACCENT]) }));
-  return (
-    <Pressable
-      onPress={onPress}
-      style={styles.columnCell}
-      accessibilityRole="radio"
-      accessibilityState={{ selected: on }}
-      accessibilityLabel={`${label}, ${minutes} minutes`}
-    >
-      <Animated.View style={[styles.column, box]}>
-        <Animated.Text style={[styles.colNum, num]}>{minutes}</Animated.Text>
-        <Text style={styles.colUnit}>min</Text>
-        <Text style={styles.colLabel}>{label}</Text>
-        <Text style={styles.colEs}>{es}</Text>
-      </Animated.View>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
+  options: { marginTop: 8 },
+  minTile: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(94,230,168,0.16)',
+    borderRadius: 14,
+    height: 48,
+    justifyContent: 'center',
+    width: 48,
+  },
+  minTileOn: { backgroundColor: ACCENT },
+  minNum: { color: ACCENT, fontSize: 17, fontWeight: '800', letterSpacing: -0.4, lineHeight: 19 },
+  minUnit: { color: ACCENT, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 },
+  minOn: { color: ON_ACCENT },
   weekCard: {
     backgroundColor: 'rgba(20,26,23,0.9)',
     borderColor: 'rgba(242,245,243,0.08)',
     borderRadius: 22,
     borderWidth: 1,
-    marginTop: 18,
+    marginTop: 16,
     paddingHorizontal: 14,
     paddingVertical: 18,
   },
@@ -170,18 +183,4 @@ const styles = StyleSheet.create({
   weekLine: { color: MUTED, fontSize: 15, marginTop: 16, textAlign: 'center' },
   weekStrong: { color: TEXT, fontWeight: '800' },
 
-  columns: { flexDirection: 'row', gap: 10, marginTop: 14 },
-  columnCell: { flex: 1 },
-  column: {
-    alignItems: 'center',
-    borderRadius: 20,
-    borderWidth: 1.5,
-    minHeight: 158,
-    paddingHorizontal: 8,
-    paddingVertical: 16,
-  },
-  colNum: { fontSize: 34, fontWeight: '800', letterSpacing: -1 },
-  colUnit: { color: MUTED, fontSize: 12, fontWeight: '800', letterSpacing: 1, marginTop: -2, textTransform: 'uppercase' },
-  colLabel: { color: TEXT, fontSize: 13, fontWeight: '700', lineHeight: 17, marginTop: 12, textAlign: 'center' },
-  colEs: { color: 'rgba(94,230,168,0.7)', fontSize: 12, fontStyle: 'italic', fontWeight: '600', marginTop: 3 },
 });

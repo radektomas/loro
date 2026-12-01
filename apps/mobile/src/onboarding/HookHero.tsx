@@ -42,10 +42,16 @@ const LINES: Line[] = [
   { words: ['Estoy', 'muy', 'cansado'], lit: 2, gloss: 'tired', english: 'I’m really tired' },
 ];
 
-/** One line's turn in focus, from rolling in to rolling on. */
-const TURN_MS = 3600;
-/** The roll from one line to the next. */
-const ROLL_MS = 650;
+/** One line's turn in focus, from rolling in to rolling on. 3600 until
+    2026-11-10 (Radek: "I want the slides to scroll and show the translation
+    faster"): the English now lands at ~1 s instead of ~1.7 s and still
+    holds for ~1.4 s before the next line rolls in. */
+const TURN_MS = 2400;
+/** The roll from one line to the next (650 until 2026-11-10). */
+const ROLL_MS = 500;
+/** How long the focused line takes to light up, word by word, then the
+    pill, the gloss and the English (1500 until 2026-11-10). */
+const LIT_MS = 800;
 /** Vertical spacing between line centres. The focused line needs room for
     the gloss above it and the English below it. */
 const ROW = 72;
@@ -102,7 +108,7 @@ function LyricLine({
       : offset;
     if (offset === 0) {
       lit.value = running
-        ? withDelay(ROLL_MS * 0.4, withTiming(1, { duration: 1500, easing: Easing.linear }))
+        ? withDelay(ROLL_MS * 0.4, withTiming(1, { duration: LIT_MS, easing: Easing.linear }))
         : 1;
     } else if (offset < 0) {
       // A line that has had its turn stays lit as it rolls away, then fades

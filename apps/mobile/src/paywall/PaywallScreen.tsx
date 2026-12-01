@@ -13,7 +13,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { Easing, FadeIn, FadeInDown, FadeInRight } from 'react-native-reanimated';
+import Animated, { Easing, FadeIn, FadeInDown, FadeInRight, useReducedMotion } from 'react-native-reanimated';
 import type {
   PurchasesPackage,
   PurchasesStoreProduct,
@@ -237,20 +237,144 @@ function trialDays(product: PurchasesStoreProduct): number | null {
 /** How many Peppa episodes ship in this build — a fact from the bundle,
     never a number typed into copy. */
 /**
- * THE ONE REVIEW, quoted. A REAL App Store review (Czech storefront,
- * five stars, by "tomasooooo", 2026), reproduced with its grammar tidied
- * and its meaning untouched: the original reads "Finally someone did
- * something for get my Spanish after 4years of duolingo to higher level".
- * This repo once shipped invented testimonials and deleted them; a quote
- * lives here only because a person wrote it on the store, and the next
- * one goes in the same way — copy it from the store, note the original.
+ * THE REVIEWS, as the App Store shows them. Each is a REAL review, copied
+ * from Apple's public review feed for the Czech storefront (2026-12-01:
+ * itunes.apple.com/cz/rss/customerreviews/id=6799623319, 2 ratings, both
+ * five stars). Title, stars, date, name and text are the store's, word for
+ * word: the card is drawn like the App Store's own review card (Radek,
+ * 2026-12-01: "show the actual design of appstore 5 stars"), so nothing on
+ * it may be tidied or invented. A long review is cut after a few lines the
+ * way the store cuts it, from its start, never by picking sentences.
+ *
+ * This repo once shipped invented testimonials and deleted them; a review
+ * lives here only because a person wrote it on the store, and the next one
+ * goes in the same way. (Until 2026-12-01 tomasooooo's text was shown with
+ * its grammar tidied, in a plain gold card.)
  */
-const REVIEW = {
-  stars: 5,
-  text: 'Finally someone did something to get my Spanish to a higher level after four years of Duolingo.',
-  author: 'tomasooooo',
-  source: 'App Store review',
-};
+type Review = { stars: number; title: string; text: string; author: string; date: string; source: string };
+const REVIEWS: Review[] = [
+  {
+    stars: 5,
+    title: 'Amazing app for learning Spanish!',
+    text: 'I downloaded Loro for my boyfriend, and I can honestly say it’s an app I would recommend to anyone learning Spanish! His Spanish has improved so much thanks to the videos featuring people speaking Spanish and the ability to interact with the language at the same time. It makes learning feel much more natural, engaging, and enjoyable rather than just memorizing vocabulary. It’s such a fun and effective way to improve listening skills and build confidence. 100% recommended! ❤️',
+    author: 'Dani.Murilloo',
+    date: 'Nov 3',
+    source: 'App Store review',
+  },
+  {
+    stars: 5,
+    title: 'Wow',
+    text: 'Finally someone did something for get my Spanish after 4years of duolingo to higher level ✌️☀️',
+    author: 'tomasooooo',
+    date: 'Aug 22',
+    source: 'App Store review',
+  },
+];
+/** The arrival wall's bubble holds one quote (ArrivedHead): the short one. */
+const REVIEW = REVIEWS[1];
+const reviewLabel = (r: Review) => `${r.stars} star ${r.source}, ${r.title}, by ${r.author}: ${r.text}`;
+
+/** How long each review stays before the strip slides on to the next. */
+const REVIEW_TURN_MS = 4500;
+/** The wall's side padding (styles.scroll). The strip runs out to the
+    screen's edges and puts the padding back inside, so a card slides in and
+    out from the edge of the screen instead of being cut at the column. */
+const REVIEW_PAD = 24;
+/** At least REVIEW_PAD, so the next card is fully off screen at rest. */
+const REVIEW_GAP = REVIEW_PAD;
+
+/**
+ * THE REVIEWS, side by side in a strip (Radek, 2026-12-01: "add the second
+ * review … so we have more proof", then "it can either scroll there or move
+ * on its own … so people see both the reviews"). It does both: a swipe
+ * moves it, and on its own it slides to the next review every
+ * REVIEW_TURN_MS and back round to the first. Each card is the full width
+ * and slides in from the screen's edge, a page at a time (Radek,
+ * 2026-12-01: no card "cut" at the side, "like full screen scrolls"); the
+ * dots by the author say there is more than one. Stacking the cards instead
+ * would push the one-page wall into a scroll on small phones; in a row they
+ * share one height, the tallest review's, so nothing under the strip moves. VoiceOver reads every review
+ * from the strip's label instead of chasing the motion.
+ */
+function ReviewStrip({ big, tight }: { big: boolean; tight: boolean }) {
+  const reduced = useReducedMotion();
+  const strip = useRef<ScrollView>(null);
+  const [width, setWidth] = useState(0);
+  const [at, setAt] = useState(0);
+  /** Bumped after a swipe, so the timer restarts even on the same card. */
+  const [settled, setSettled] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const many = REVIEWS.length > 1;
+  const cardW = Math.max(0, width - 2 * REVIEW_PAD);
+  const step = cardW + REVIEW_GAP;
+  const offsets = REVIEWS.map((_, i) => i * step);
+  useEffect(() => {
+    if (!many || dragging || width === 0) return;
+    const t = setTimeout(() => {
+      const next = (at + 1) % REVIEWS.length;
+      strip.current?.scrollTo({ x: offsets[next], animated: !reduced });
+      setAt(next);
+    }, REVIEW_TURN_MS);
+    return () => clearTimeout(t);
+    // offsets is derived from width, which is in the list.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [at, settled, dragging, width, many, reduced]);
+  const nearest = (x: number) =>
+    offsets.reduce((best, o, i) => (Math.abs(o - x) < Math.abs(offsets[best] - x) ? i : best), 0);
+  return (
+    <View
+      style={[styles.reviewStrip, big && styles.reviewStripBig, tight && styles.reviewStripTight]}
+      onLayout={(e) => setWidth(Math.round(e.nativeEvent.layout.width))}
+      accessible
+      accessibilityLabel={REVIEWS.map(reviewLabel).join('. ')}
+    >
+      <Text style={styles.storeHead}>App Store reviews</Text>
+      {width > 0 && (
+        <ScrollView
+          ref={strip}
+          horizontal
+          scrollEnabled={many}
+          showsHorizontalScrollIndicator={false}
+          decelerationRate="fast"
+          snapToOffsets={offsets}
+          snapToEnd={false}
+          disableIntervalMomentum
+          contentContainerStyle={{ gap: REVIEW_GAP, paddingHorizontal: REVIEW_PAD }}
+          onScrollBeginDrag={() => setDragging(true)}
+          onScrollEndDrag={() => setDragging(false)}
+          onMomentumScrollEnd={(e) => {
+            setAt(nearest(e.nativeEvent.contentOffset.x));
+            setSettled((n) => n + 1);
+          }}
+        >
+          {REVIEWS.map((r, i) => (
+            <View key={i} style={[styles.storeCard, big && styles.storeCardBig, { width: cardW }]}>
+              <Text style={[styles.storeTitle, big && styles.storeTitleBig]} numberOfLines={1}>
+                {r.title}
+              </Text>
+              <View style={styles.storeMeta}>
+                <Text style={styles.storeStars}>{'★'.repeat(r.stars)}</Text>
+                <Text style={styles.storeBy} numberOfLines={1}>
+                  {r.date} · {r.author}
+                </Text>
+                {many && (
+                  <View style={styles.reviewDots}>
+                    {REVIEWS.map((_, d) => (
+                      <View key={d} style={[styles.reviewDot, d === at && styles.reviewDotOn]} />
+                    ))}
+                  </View>
+                )}
+              </View>
+              <Text style={[styles.storeText, big && styles.storeTextBig]} numberOfLines={big ? 5 : 3}>
+                {r.text}
+              </Text>
+            </View>
+          ))}
+        </ScrollView>
+      )}
+    </View>
+  );
+}
 
 /**
  * HOW MANY WORDS LORO HOLDS — distinct dictionary entries across the
@@ -414,18 +538,24 @@ export function PaywallScreen({
   const [feedbackFor, setFeedbackFor] = useState<string | null>(() =>
     takeDevPaywallFeedback() ? 'dev-preview' : null
   );
-  /** The arrival wall's fit: once the content is measured taller than the
-      page, it switches to tight sizes for good (no flip-flopping). */
+  /** The fit of a wall that must not scroll — the arrival wall and, since
+      2026-12-01, the one-page wall (Radek: "only problem that you have to
+      scroll to see them fully, I don't want any scroll on the paywall
+      page"). Once the content is measured taller than the page, it switches
+      to tight sizes for good (no flip-flopping), then scales to fit. The
+      multi-page wall's pages have their own layout and are left alone. */
+  const [multi] = useState(() => !arrived && getPaywallStyle() === 'multi');
+  const still = arrived || !multi;
   const [viewportH, setViewportH] = useState(0);
   const [contentH, setContentH] = useState(0);
   const [tight, setTight] = useState(false);
   const [innerH, setInnerH] = useState(0);
   /** Room the page has: the scroll view minus its own top and bottom padding. */
-  const room = viewportH - (insets.top + 8) - 12;
-  const fit = arrived && tight && innerH > 0 && room > 0 ? Math.min(1, room / innerH) : 1;
+  const room = viewportH - (insets.top + (arrived ? 8 : 16)) - 12;
+  const fit = still && tight && innerH > 0 && room > 0 ? Math.min(1, room / innerH) : 1;
   useEffect(() => {
-    if (arrived && !tight && viewportH > 0 && contentH > viewportH + 1) setTight(true);
-  }, [arrived, tight, viewportH, contentH]);
+    if (still && !tight && viewportH > 0 && contentH > viewportH + 1) setTight(true);
+  }, [still, tight, viewportH, contentH]);
   useEffect(() => {
     if (!arrived) return;
     void getPermissionState().then((s) => setRemindable(s === 'granted'));
@@ -462,7 +592,7 @@ export function PaywallScreen({
    * The demo is once per install; a later launch opens on the price page.
    * The 'single' arm is the one-page wall exactly as shipped through 1.9.2.
    */
-  const [multi] = useState(() => !arrived && getPaywallStyle() === 'multi');
+  // (multi is declared up with the fit, which reads it.)
   const [demo, setDemo] = useState(() => multi && paywallDemoDue());
   const [page, setPage] = useState<2 | 3>(() => (multi && paywallDemoDue() ? 2 : 3));
   const showPrice = !multi || page === 3;
@@ -714,12 +844,13 @@ export function PaywallScreen({
         ]}
         showsVerticalScrollIndicator={false}
         bounces={false}
-        // OUT OF THE ARRIVAL IT IS ONE STILL PAGE (Radek, 2026-10-08: "it
-        // has to be a still, one page"). Nothing scrolls; a phone too short
-        // for it gets the tight sizes instead (measured, below).
-        scrollEnabled={!arrived}
-        onLayout={arrived ? (e) => setViewportH(e.nativeEvent.layout.height) : undefined}
-        onContentSizeChange={arrived ? (_w, h) => setContentH(h) : undefined}
+        // ONE STILL PAGE (Radek, 2026-10-08: "it has to be a still, one
+        // page"; the one-page wall too since 2026-12-01). Nothing scrolls; a
+        // phone too short for it gets the tight sizes instead (measured,
+        // below). The multi-page wall still scrolls if it has to.
+        scrollEnabled={!still}
+        onLayout={still ? (e) => setViewportH(e.nativeEvent.layout.height) : undefined}
+        onContentSizeChange={still ? (_w, h) => setContentH(h) : undefined}
       >
         {/* FIT, DON'T SCROLL (Radek, 2026-10-08: "you would need to scroll
             to see all that, I don't want that"). Tight sizes first; if the
@@ -727,9 +858,9 @@ export function PaywallScreen({
             down to fit from the top. A transform does not change layout, so
             the measured height stays the natural one and nothing loops. */}
         <View
-          onLayout={arrived ? (e) => setInnerH(e.nativeEvent.layout.height) : undefined}
+          onLayout={still ? (e) => setInnerH(e.nativeEvent.layout.height) : undefined}
           style={
-            arrived && fit < 1
+            still && fit < 1
               ? { transform: [{ scale: fit }], transformOrigin: 'top center' }
               : multi
                 ? styles.pageFill
@@ -815,10 +946,10 @@ export function PaywallScreen({
             2026-09-22: "the mascot saying in a bubble 'we want you to try
             Loro for free', and the free will be like esta is now"). */}
         {!arrived && (!multi || page === 3) && (
-        <View style={[styles.hero, multi && styles.heroBig]}>
+        <View style={[styles.hero, multi && styles.heroBig, tight && styles.heroTight]}>
           <Image
             source={BRAND.parrot}
-            style={multi ? styles.heroParrotBig : styles.heroParrot}
+            style={multi ? styles.heroParrotBig : tight ? styles.heroParrotTight : styles.heroParrot}
             resizeMode="contain"
             accessibilityRole="image"
             accessibilityLabel="Loro the parrot"
@@ -845,7 +976,7 @@ export function PaywallScreen({
         {/* Not on the multi wall's value page any more: two numbers and
             the review carry it (2026-10-27). */}
         {!arrived && !multi && (
-          <View style={[styles.benefits, multi && styles.benefitsBig]}>
+          <View style={[styles.benefits, multi && styles.benefitsBig, tight && styles.benefitsTight]}>
             <View style={styles.benefit}>
               <IconTile glyph="▶︎" tint="sky" size={multi ? 42 : 34} />
               <Text style={[styles.benefitText, multi && styles.benefitTextBig]}>Real clips at your level, from real people</Text>
@@ -863,20 +994,9 @@ export function PaywallScreen({
           </View>
         )}
 
-        {/* WHAT SOMEONE SAID — see REVIEW. Out of the arrival it sits in
-            Loro's bubble instead (ArrivedHead). */}
-        {!arrived && (!multi || page === 2) && (
-          <View style={[styles.review, multi && styles.reviewBig]} accessibilityLabel={`${REVIEW.stars} star ${REVIEW.source} by ${REVIEW.author}: ${REVIEW.text}`}>
-            <View style={styles.reviewTop}>
-              <Text style={styles.reviewStars}>{'★'.repeat(REVIEW.stars)}</Text>
-              <Text style={styles.reviewBadge}>APP STORE</Text>
-            </View>
-            <Text style={[styles.reviewText, multi && styles.reviewTextBig]}>“{REVIEW.text}”</Text>
-            <Text style={styles.reviewBy}>
-              {REVIEW.author} <Text style={styles.reviewSource}>· {REVIEW.source}</Text>
-            </Text>
-          </View>
-        )}
+        {/* WHAT PEOPLE SAID — see REVIEWS and ReviewStrip. Out of the
+            arrival the first one sits in Loro's bubble instead (ArrivedHead). */}
+        {!arrived && (!multi || page === 2) && <ReviewStrip big={multi} tight={tight} />}
         </Animated.View>
 
         </View>
@@ -1219,30 +1339,48 @@ const styles = StyleSheet.create({
   benefit: { alignItems: 'center', flexDirection: 'row', gap: 10 },
   benefitText: { color: TEXT, flex: 1, fontSize: 14, fontWeight: '600', lineHeight: 19 },
   // ---- the review ----
-  /** A touch of gold (Radek, 2026-10-27): the review is the one piece of
-      social proof on the wall, so it gets the App Store's star colour. */
-  review: {
-    backgroundColor: 'rgba(255,196,77,0.07)',
-    borderColor: 'rgba(255,196,77,0.45)',
-    borderRadius: 16,
-    borderWidth: 1,
-    marginTop: 16,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
-  reviewTop: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
+  /** Loro's gold, kept for the arrival wall's bubble (ArrivedHead). */
   reviewStars: { color: '#ffc44d', fontSize: 18, letterSpacing: 2 },
-  reviewBadge: { color: '#ffc44d', fontSize: 10.5, fontWeight: '900', letterSpacing: 1.4 },
-  reviewText: { color: TEXT, fontSize: 14, fontStyle: 'italic', lineHeight: 20, marginTop: 6 },
   reviewBy: { color: 'rgba(255,196,77,0.85)', fontSize: 12, fontWeight: '700', marginTop: 8 },
   reviewSource: { fontWeight: '600' },
+  /** THE APP STORE'S OWN REVIEW CARD, dark mode (Radek's screenshot,
+      2026-12-01): iOS secondarySystemBackground, a bold title, white stars,
+      the date and the name in secondary grey, the text in secondary grey. */
+  storeHead: { color: 'rgba(235,235,245,0.6)', fontSize: 13, fontWeight: '600', marginBottom: 8, paddingHorizontal: REVIEW_PAD },
+  /** A thin gold ring and gold stars (Radek, 2026-12-01: "a little golden
+      around for the 5 stars"), on the App Store's card. */
+  storeCard: {
+    backgroundColor: '#1c1c1e',
+    borderColor: 'rgba(255,196,77,0.45)',
+    borderRadius: 18,
+    borderWidth: 1,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+  },
+  storeCardBig: { paddingHorizontal: 18, paddingVertical: 18 },
+  storeTitle: { color: '#ffffff', fontSize: 16, fontWeight: '700', letterSpacing: -0.2 },
+  storeTitleBig: { fontSize: 18 },
+  storeMeta: { alignItems: 'center', flexDirection: 'row', gap: 8, marginTop: 5 },
+  storeStars: { color: '#ffc44d', fontSize: 14, letterSpacing: 1 },
+  storeBy: { color: 'rgba(235,235,245,0.6)', flex: 1, fontSize: 13 },
+  storeText: { color: 'rgba(235,235,245,0.6)', fontSize: 14, lineHeight: 19, marginTop: 7 },
+  storeTextBig: { fontSize: 16, lineHeight: 22 },
+  /** The strip takes the card's old top margin; the cards inside lose it. */
+  reviewStrip: { marginHorizontal: -REVIEW_PAD, marginTop: 16 },
+  reviewStripBig: { marginTop: 18 },
+  /** The one-page wall on a phone too short for it (see `still`). */
+  reviewStripTight: { marginTop: 12 },
+  heroTight: { marginTop: 10 },
+  heroParrotTight: { height: 78, width: 52 },
+  benefitsTight: { gap: 7, marginTop: 12 },
+  reviewDots: { flexDirection: 'row', gap: 5 },
+  reviewDot: { backgroundColor: 'rgba(235,235,245,0.25)', borderRadius: 3, height: 6, width: 6 },
+  reviewDotOn: { backgroundColor: '#ffc44d', width: 16 },
   // ---- Loro and the bubble ----
   hero: { alignItems: 'flex-end', flexDirection: 'row', gap: 10, marginTop: 18 },
   heroParrot: { height: 96, width: 64 },
   heroBig: { alignItems: 'center', flexDirection: 'column-reverse', gap: 4, marginTop: 56 },
   bubbleBig: { alignSelf: 'stretch', borderBottomLeftRadius: 18, flex: 0, marginBottom: 0, paddingHorizontal: 20, paddingVertical: 18 },
-  reviewBig: { marginTop: 18, paddingHorizontal: 18, paddingVertical: 18 },
-  reviewTextBig: { fontSize: 16.5, lineHeight: 23 },
   heroParrotBig: { height: 190, width: 128 },
   dots: { alignSelf: 'center', flexDirection: 'row', gap: 6, marginBottom: 14 },
   dot: { backgroundColor: 'rgba(242,245,243,0.18)', borderRadius: 3, height: 6, width: 6 },
