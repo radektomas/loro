@@ -49,7 +49,8 @@ export type TopicSlug =
   | 'personal-questions'
   | 'work-story'
   | 'everyday-questions'
-  | 'learner-spanish';
+  | 'learner-spanish'
+  | 'celebrity-interviews';
 
 export type Topic = {
   slug: TopicSlug;
@@ -640,6 +641,48 @@ export const TOPICS: readonly Topic[] = [
     tags: ['talking-head', 'learner'],
     regions: ['MX', 'ES'],
     pages: 2,
+  },
+  {
+    slug: 'celebrity-interviews',
+    label: 'Latino stars in interviews (Bad Bunny, Karol G, ...)',
+    /**
+     * Added 2026-12-01 (Radek: "interviews with bad bunny, karol g, these
+     * latino stars"). Selected by WHO is speaking, not by format: short
+     * interview clips where the star answers in Spanish on camera. Standard
+     * licence only in practice (no label clip is CC), so run with
+     * --license any. Gossip clip mills ride these names (Radio Tiempo,
+     * Dona Nelly were blocked for it) — the on-camera gate and a title read
+     * before publishing are what keep them out.
+     */
+    queries: [
+      'bad bunny entrevista',
+      'karol g entrevista',
+      'shakira entrevista',
+      'peso pluma entrevista',
+      'j balvin entrevista',
+      'maluma entrevista',
+      'becky g entrevista',
+      'feid entrevista',
+      'rauw alejandro entrevista',
+      'daddy yankee entrevista',
+      'rosalia entrevista',
+      'ozuna entrevista',
+      'anuel aa entrevista',
+      'myke towers entrevista',
+      'young miko entrevista',
+      'camilo entrevista',
+      'sebastian yatra entrevista',
+      'nicky jam entrevista',
+      'natti natasha entrevista',
+      'quevedo entrevista',
+      'aitana entrevista',
+      'carin leon entrevista',
+      'tini entrevista',
+      'eugenio derbez entrevista',
+    ],
+    tags: ['talking-head', 'celebrity'],
+    regions: ['MX'],
+    pages: 1,
   },
 ];
 
