@@ -34,6 +34,7 @@ import {
   LEVELS_ENABLED,
   buildLevelPlan,
   buildScriptedLevelBlank,
+  noteBlankAnswered,
 } from './levelBlanks';
 import { maybeAskToSaveProgress } from './saveProgressAsk';
 import {
@@ -1078,6 +1079,7 @@ export function RecallHost({
        * it yields, so its next chance survives.
        */
       if (wasCorrect) noteCorrectRecall();
+      noteBlankAnswered();
       // The loop's middle step, in the log: every graded blank, both kinds.
       track('blank_answered', {
         kind: entry.kind,

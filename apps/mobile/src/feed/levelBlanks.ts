@@ -8,6 +8,48 @@ import {
 import { glossText, lookupGloss, normalizeSurface } from '@loro/core/dictionary';
 import { storage } from '@loro/core/storage';
 import { locateBlank, llog, type BlankEntry } from './recall';
+import { storageDriver } from '../platform/storage';
+
+/**
+ * THE OPENING BLANKS — a new install's first few blanks come in the second
+ * sentence of whatever video is on screen (core's `openingCue`, where the
+ * measurement behind this lives). People who answer a blank in their first
+ * two videos come back; people who swipe on before the third sentence
+ * never meet one. Not a chosen first video (Radek: "they will scroll their
+ * way through the app"): every video opens with one until OPENING_BLANKS
+ * have been answered, right or wrong, green or blue.
+ */
+export const OPENING_BLANKS = 3;
+/** The second sentence (Radek, 2026-12-01), zero-based. */
+export const OPENING_CUE = 1;
+const OPENING_KEY = 'loro.mobile.openingBlanksAnswered';
+
+function readOpening(): number {
+  const raw = storageDriver.local.getItem(OPENING_KEY);
+  if (raw !== null) {
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : OPENING_BLANKS;
+  }
+  // First read on this install. Someone who already has a level or a blue
+  // word typed right is past the opening (they updated from a build without
+  // the counter), so they start "done"; a fresh install starts at zero.
+  const state = storage.getLevelState();
+  const fresh = state.level <= 1 && state.meter <= 0 && storage.getLevelKnown().length === 0;
+  const seed = fresh ? 0 : OPENING_BLANKS;
+  storageDriver.local.setItem(OPENING_KEY, String(seed));
+  return seed;
+}
+
+/** Still in the opening: the next plan puts a blank in the second sentence. */
+export function openingBlanksDue(): boolean {
+  return readOpening() < OPENING_BLANKS;
+}
+
+/** Every graded blank counts, either colour, right or wrong (RecallHost). */
+export function noteBlankAnswered(): void {
+  const n = readOpening();
+  if (n < OPENING_BLANKS) storageDriver.local.setItem(OPENING_KEY, String(n + 1));
+}
 
 /**
  * CHECKPOINT L — blue level-practice blanks. Flag and plan builder.
@@ -145,6 +187,7 @@ export function buildLevelPlan(
   language: string,
   excludeCues: ReadonlySet<number>
 ): BlankEntry[] {
+  const opening = openingBlanksDue();
   const plan = computeLevelBlankPlan(
     video,
     userLevel,
@@ -152,7 +195,8 @@ export function buildLevelPlan(
     language,
     excludeCues,
     // Blue words typed right never come back blue (storage.saveLevelWord).
-    new Set(storage.getLevelKnown())
+    new Set(storage.getLevelKnown()),
+    opening ? OPENING_CUE : undefined
   );
 
   const entries: BlankEntry[] = [];
@@ -165,7 +209,7 @@ export function buildLevelPlan(
   if (entries.length > 0) {
     llog(
       `plan video=${video.id} userLevel=${userLevel} (${tierFor(userLevel).name}) ` +
-        `blue=${entries.length} excluded=[${[...excludeCues].join(',')}] ` +
+        `${opening ? 'opening ' : ''}blue=${entries.length} excluded=[${[...excludeCues].join(',')}] ` +
         entries
           .map(
             (e) =>

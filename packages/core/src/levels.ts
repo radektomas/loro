@@ -335,7 +335,21 @@ export function computeLevelBlankPlan(
   language: string,
   excludeCues: ReadonlySet<number> = new Set(),
   /** Words already typed right in a blue blank (storage.getLevelKnown). */
-  alsoKnown: ReadonlySet<string> = new Set()
+  alsoKnown: ReadonlySet<string> = new Set(),
+  /**
+   * THE OPENING BLANK (Radek, 2026-12-01). A cue to try FIRST, ahead of
+   * MIN_CUE_INDEX and of the band-by-band pass, so a new user meets a blank
+   * in the opening seconds of whatever video they are on. Measured on 27
+   * trials: 10 of 14 who answered a blank in their first two videos came
+   * back another day, 1 of 7 who never answered one did — and the ones who
+   * never did were swiping on within seconds, before the third sentence
+   * where blanks used to start. The app passes 1 (the second sentence,
+   * Radek: "not on the first spoken line but on the second sentence") until
+   * a few blanks have been answered; undefined keeps the plan as before.
+   * Counted inside the budget, and the usual spacing keeps the next blank
+   * MIN_CUE_GAP cues away.
+   */
+  openingCue?: number
 ): Map<number, LevelBlankWord> {
   const saved = new Set([...savedWords.map((w) => normalizeAnswer(w.text)), ...alsoKnown]);
   const plan = new Map<number, LevelBlankWord>();
@@ -387,6 +401,17 @@ export function computeLevelBlankPlan(
     }
     return false;
   };
+
+  if (
+    openingCue !== undefined &&
+    openingCue >= 0 &&
+    openingCue < video.cues.length &&
+    !excludeCues.has(openingCue)
+  ) {
+    for (const band of bandPreference(userLevel)) {
+      if (tryCue(openingCue, band)) break;
+    }
+  }
 
   if (long) {
     // One blank per window, the exact band first within each window and

@@ -117,8 +117,11 @@ const CHIP_PAD_W = 12;
 const CHIP_PAD_H = 4;
 /** Bold glyph width as a fraction of the font size — generous on purpose. */
 const CHAR_W = 0.56;
-const TRANSLATION_LINE_H = 23;
-const TRANSLATION_CHAR_W = 8;
+/** Must match styles.translation's lineHeight: the size estimate counts
+    the translation's lines against the fixed track. */
+const TRANSLATION_LINE_H = 24;
+/** Average glyph width at the translation's 18pt, generous like CHAR_W. */
+const TRANSLATION_CHAR_W = 9;
 const TRANSLATION_MAX_LINES = 2;
 
 /**
@@ -1006,11 +1009,18 @@ const styles = StyleSheet.create({
   revealOkLevel: { color: '#57b3f2' },
   revealAlmost: { color: '#f2c14e' },
   revealBad: { color: '#ff8b7a' },
+  /** BIGGER AND BRIGHTER (Radek, 2026-12-01: "the translation underneath
+      the subtitles … I almost don't see them"). Was 16pt regular at 70%
+      over a moving video; now 18pt medium at 88%, still clearly under the
+      26pt bold Spanish so the line it explains stays the louder one. The
+      size estimate above (TRANSLATION_LINE_H, TRANSLATION_CHAR_W) moved
+      with it, so a long cue still steps down a tier instead of clipping. */
   translation: {
     marginTop: 8,
     paddingHorizontal: 6,
-    fontSize: 16,
-    lineHeight: 23,
-    color: 'rgba(242,245,243,0.7)',
+    fontSize: 18,
+    fontWeight: '500',
+    lineHeight: 24,
+    color: 'rgba(242,245,243,0.88)',
   },
 });

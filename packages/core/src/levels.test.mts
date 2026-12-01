@@ -180,6 +180,43 @@ describe('computeLevelBlankPlan — placement rules survive the fallback', () =>
   });
 });
 
+describe('computeLevelBlankPlan — the opening blank', () => {
+  it('blanks the opening cue first when asked, ahead of the usual start', () => {
+    const v = video([[BAND_1], [BAND_1], filler, filler, [BAND_1], filler]);
+    const plan = computeLevelBlankPlan(v, 1, [], 'en', new Set(), new Set(), 1);
+    assert.equal(plan.has(1), true);
+    assert.equal(plan.has(0), false);
+  });
+
+  it('falls back across bands for the opening cue', () => {
+    const v = video([filler, [BAND_5], filler, filler]);
+    const plan = computeLevelBlankPlan(v, 1, [], 'en', new Set(), new Set(), 1);
+    assert.equal(plan.get(1)?.text, BAND_5);
+  });
+
+  it('keeps the gap and the cap with the opening blank in the plan', () => {
+    const many = Array.from({ length: 12 }, () => [BAND_1]);
+    const plan = computeLevelBlankPlan(video(many), 1, [], 'en', new Set(), new Set(), 1);
+    const cues = [...plan.keys()].sort((a, b) => a - b);
+    assert.equal(cues[0], 1);
+    assert.ok(plan.size <= 3, `expected <= 3 for 12 cues, got ${plan.size}`);
+    for (let i = 1; i < cues.length; i++) {
+      assert.ok(cues[i] - cues[i - 1] >= 2, `cues ${cues} are too close`);
+    }
+  });
+
+  it('yields the opening cue to the SRS plan', () => {
+    const v = video([filler, [BAND_1], filler, filler]);
+    const plan = computeLevelBlankPlan(v, 1, [], 'en', new Set([1]), new Set(), 1);
+    assert.equal(plan.has(1), false);
+  });
+
+  it('changes nothing when not asked', () => {
+    const v = video([[BAND_1], [BAND_1], filler, filler]);
+    assert.equal(computeLevelBlankPlan(v, 1, [], 'en').has(1), false);
+  });
+});
+
 describe('applyRecallLevelCredit', () => {
   it('is half a level blank and never demotes', () => {
     const r = applyRecallLevelCredit({ level: 2, meter: 0 });

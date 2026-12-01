@@ -145,6 +145,46 @@ export function installDevMenu(): void {
     /** FIRST, so it is the first thing the menu shows (Radek, 2026-09-18:
         "so i can see it right away and not search it like a crazy man").
         Open the Feed tab, then tap. */
+    /* WHAT A FIRST-TIME USER SEES (Radek, 2026-12-01: "a tool in the dev
+       tools that I can click and see what a first time user will see").
+       Both wipe this device's Loro progress and sign out, which is what makes
+       it a first time: the opening-blanks counter goes with the wipe, so the
+       feed puts a blank in each video's second sentence again. */
+    {
+      name: '★★★ NEW · First-time user: onboarding → paywall, as shipped (wipes progress)',
+      run: async () => {
+        try {
+          await signOut();
+        } catch {
+          // Not signed in: nothing to sign out of.
+        }
+        // The live wall: hard arm, one page (both A/B tests are dialled to 0).
+        setDevPaywallVariant('hard');
+        setDevPaywallStyle('single');
+        setDevPaywallForced(true);
+        storageDriver.clearByPrefix('loro.');
+        console.log('[loro:dev] first-time user — onboarding, then the one-page wall');
+        DevSettings.reload();
+      },
+    },
+    {
+      name: '★★★ NEW · First-time user: straight into the feed (opening blanks, wipes progress)',
+      run: async () => {
+        try {
+          await signOut();
+        } catch {
+          // Not signed in: nothing to sign out of.
+        }
+        storageDriver.clearByPrefix('loro.');
+        storage.setOnboarded();
+        storage.setSelfLevel('zero');
+        storage.setStartLevel('A1');
+        devRestartTour();
+        setDevPaywallForced(false);
+        console.log('[loro:dev] first-time user in the feed — tour armed, opening blanks on');
+        DevSettings.reload();
+      },
+    },
     { name: '★★★ NEW · Reminder ask after purchase', run: () => devRaiseReminderAsk() },
     { name: '★★★ NEW · Apple rating sheet (dev always shows it)', run: () => devRequestRating() },
     { name: "★★★ NEW · How's Loro so far? (feedback, open the Feed tab)", run: () => devRaiseFeedback() },
