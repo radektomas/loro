@@ -3,7 +3,7 @@ import { storage } from '@loro/core/storage';
 import { signOut } from '@loro/core/auth';
 import { devRaiseDayDone } from '../feed/dayDone';
 import { devRaiseWidgetOffer } from '../feed/widgetOfferBus';
-import { devRaiseReminderAsk } from '../feed/reminderAskBus';
+import { devRaiseReminderAsk, markReminderAskAfterPurchase } from '../feed/reminderAskBus';
 import { devRequestRating } from './rating';
 import { devRaiseFeedback } from '../feedback/feedbackBus';
 import { devRaiseLevelUp } from '../feed/levelUp';
@@ -145,11 +145,54 @@ export function installDevMenu(): void {
     /** FIRST, so it is the first thing the menu shows (Radek, 2026-09-18:
         "so i can see it right away and not search it like a crazy man").
         Open the Feed tab, then tap. */
+    /* The 'note' arm of the launch wall (2026-12-07; at the very top, Radek:
+       "add a thing in the dev menu where i can see it right away"): pins this phone to it
+       and opens the wall now. "Paywall style: clear" further down unpins. */
+    {
+      name: '★★★★ SEE IT NOW · Paywall: a note from the Loro team',
+      run: () => {
+        setDevPaywallStyle('note');
+        storageDriver.local.removeItem(DEV_ARRIVAL_WALL_KEY);
+        // A phone that already met the "Don't stop now" wall in Sevilla gets
+        // that wall again instead of the launch one, and the note only lives
+        // on the launch wall (Radek saw "Don't stop now", 2026-12-07).
+        storageDriver.local.setItem('loro.mobile.freePassEnded', 'launch');
+        setDevPaywallForced(true);
+        DevSettings.reload();
+      },
+    },
+    { name: '★★★ NEW · Paywall: back to the one-page wall', run: () => { setDevPaywallStyle('single'); storageDriver.local.removeItem(DEV_ARRIVAL_WALL_KEY); storageDriver.local.setItem('loro.mobile.freePassEnded', 'launch'); setDevPaywallForced(true); DevSettings.reload(); } },
     /* WHAT A FIRST-TIME USER SEES (Radek, 2026-12-01: "a tool in the dev
        tools that I can click and see what a first time user will see").
        Both wipe this device's Loro progress and sign out, which is what makes
        it a first time: the opening-blanks counter goes with the wipe, so the
        feed puts a blank in each video's second sentence again. */
+    /* RIGHT AFTER THE TRIAL STARTS (Radek, 2026-12-07: "see what the new
+       user will see exactly"). The minutes the two 😕 day-0 feedbacks were
+       about: the tour, then the card pacer's order (reminder ask two videos
+       after the tour, feedback at the 8th video, nothing back to back).
+       Straight into the feed like the option below, plus the purchase's
+       reminder ask waiting, as a real trial start leaves it. The ask only
+       shows while iOS notification permission is still undecided. */
+    {
+      name: '★★★ NEW · First-time user right after the trial starts (tour → cards, wipes progress)',
+      run: async () => {
+        try {
+          await signOut();
+        } catch {
+          // Not signed in: nothing to sign out of.
+        }
+        storageDriver.clearByPrefix('loro.');
+        storage.setOnboarded();
+        storage.setSelfLevel('zero');
+        storage.setStartLevel('A1');
+        devRestartTour();
+        setDevPaywallForced(false);
+        markReminderAskAfterPurchase();
+        console.log('[loro:dev] first-time user just after the trial — tour armed, reminder ask waiting');
+        DevSettings.reload();
+      },
+    },
     {
       name: '★★★ NEW · First-time user: onboarding → paywall, as shipped (wipes progress)',
       run: async () => {
@@ -194,8 +237,7 @@ export function installDevMenu(): void {
     { name: '★ Share · Postcard, city to city (Bogotá → Medellín)', run: () => devShowCityCard('city') },
     { name: '★ Share · Postcard, country to country (Cartagena → Quito)', run: () => devShowCityCard('country') },
     { name: '★ Loro · Toast: word learned', run: () => devRaiseWordLearned() },
-    { name: '★ Loro · Trip: first word saved', run: () => devRaiseTripMoment('firstSave') },
-    { name: '★ Loro · Trip: first blue word', run: () => devRaiseTripMoment('firstBlue') },
+    { name: '★ Loro · Trip: first word saved (top strip)', run: () => devRaiseTripMoment('firstSave') },
     { name: '★ Loro · Trip: 1 word to the next city', run: () => devRaiseTripMoment('oneAway') },
     { name: '★ Loro · Trip: city reached', run: () => devRaiseTripMoment('arrived') },
     /** Every notification kind, sent 3 s after the tap; tap again for the next version. */

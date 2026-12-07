@@ -11,17 +11,16 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import type { SavedWord, Video, WordState } from '@loro/core/types';
+import type { SavedWord, WordState } from '@loro/core/types';
 import { storage } from '@loro/core/storage';
 import { formatDue, KNOWN_BOX, normalizeAnswer } from '@loro/core/srs';
-import type { WordOccurrence } from '@loro/core/occurrences';
 import { distinctWords, isLearned, readyWords } from '@loro/core/progress';
 import { launchPracticeLearned, launchReview, launchReviewOfWord, wordsInVideos } from '../feed/launchReview';
 import { takeRequestedWordsView, takeWordFocus, type WordsView } from './wordsView';
 import { onLearnedFace } from '../feed/wordLearned';
 import { ReviewPickerSheet } from '../progress/ReviewPicker';
 import { SavePromptCard } from '../auth/SavePromptCard';
-import { WordVideoPanel, type PanelMode } from './WordVideoPanel';
+import { STEP_COLOR } from './learnColors';
 import { WordDetailSheet } from './WordDetailSheet';
 import { RoadmapPath, TRIP_SEEN_KEY, TripPreview } from './RoadmapPath';
 import { endFreePass } from '../paywall/freePass';
@@ -29,13 +28,12 @@ import { PostcardLayer } from '../share/PostcardLayer';
 import { subscribeToPostcard } from '../share/postcardBus';
 import { CityArrival } from './CityArrival';
 import { LevelBanner } from './LevelBanner';
-import { countsOnTrip, tripStop } from '@loro/core/roadmap';
+import { countsOnTrip, rowStep, tripStop } from '@loro/core/roadmap';
 import { track } from '../platform/analytics';
 import { noteCityArrivalClosed } from '../platform/rating';
 import { tierForLearned } from '@loro/core/levels';
-import { learnedTotal } from '../feed/wordLearned';
+import { levelTotal } from '../feed/wordLearned';
 import { storageDriver } from '../platform/storage';
-import { PracticeDrill } from './PracticeDrill';
 import { useTourStep } from '../tour/tour';
 import { WordsTour, type TourRect } from '../tour/WordsTour';
 import { HERE_ROW_H } from './RoadmapPath';
@@ -181,7 +179,7 @@ function Meter({ word }: { word: SavedWord }) {
   return (
     <View style={styles.meter} accessibilityLabel={`${have} of ${KNOWN_BOX}`}>
       {Array.from({ length: KNOWN_BOX }, (_, i) => (
-        <View key={i} style={[styles.meterSeg, i < have && styles.meterSegOn]} />
+        <View key={i} style={[styles.meterSeg, i < have && { backgroundColor: STEP_COLOR[rowStep(word)] }]} />
       ))}
     </View>
   );
@@ -299,28 +297,13 @@ export function VocabScreen({
    */
   const [picker, setPicker] = useState<false | 'due' | 'learned'>(false);
   /**
-   * The video face of the window: the clip that says this word, either to
-   * listen to ('listen') or to be quizzed on ('review'). Null means the word
-   * sheet is showing.
-   */
-  const [playing, setPlaying] = useState<{
-    occurrence: WordOccurrence;
-    video: Video;
-    mode: PanelMode;
-  } | null>(null);
-  /**
    * Dismissal in flight. `visible` goes false while the contents stay mounted,
    * so the slide-out has something to draw and whatever comes next waits for
    * onDismiss instead of racing it.
    */
   const [closing, setClosing] = useState(false);
-  /**
-   * The practice set with no clip in front of it — for a word no video in
-   * the catalog says ("quedemos"). Radek, 2026-09-26: the Words tab never
-   * sends anyone to the feed; before this, a clip-less word did.
-   */
-  const [drillOnly, setDrillOnly] = useState(false);
-  const ladder = useMemo(() => tierForLearned(learnedTotal(words)), [words]);
+  // The level counts blue words typed right too (levelTotal, 2026-12-07).
+  const ladder = useMemo(() => tierForLearned(levelTotal(words)), [words]);
   /** The ladder banner under the title, opened from the level chip. */
   const [showLevels, setShowLevels] = useState(false);
   /**
@@ -518,10 +501,8 @@ export function VocabScreen({
   useEffect(() => {
     if (active) return;
     setDetail(null);
-    setPlaying(null);
     setPicker(false);
     setClosing(false);
-    setDrillOnly(false);
   }, [active]);
 
   // A pending review must not fire into an unmounted screen.
@@ -670,9 +651,7 @@ export function VocabScreen({
     }
     setClosing(false);
     setDetail(null);
-    setPlaying(null);
     setPicker(false);
-    setDrillOnly(false);
     const pending = pendingReviewRef.current;
     pendingReviewRef.current = null;
     if (pending) reviewWord(pending.word, pending.preferVideoId, pending.practice);
@@ -837,52 +816,12 @@ export function VocabScreen({
             onClose={() => closeWindow()}
           />
         )}
-        {detail !== null && drillOnly && !playing && (
-          <PracticeDrill word={detail} onDone={() => closeWindow()} />
+        {/* The word card: a flashcard since 2026-12-07 (WordDetailSheet).
+            The hear-it player and the practice set that used to swap in
+            here are gone. */}
+        {detail !== null && (
+          <WordDetailSheet word={detail} onClose={() => closeWindow()} onRemove={handleRemove} />
         )}
-        {detail !== null && !drillOnly &&
-          (playing ? (
-            <WordVideoPanel
-              word={detail}
-              occurrence={playing.occurrence}
-              video={playing.video}
-              mode={playing.mode}
-              onClose={() => setPlaying(null)}
-              // Answered. Back to the list they were reading, which is still
-              // scrolled exactly where they left it.
-              onDone={() => closeWindow()}
-              // The learned moment's bubble: the window goes down and the
-              // list behind it shows the Learned face.
-              onSeeLearned={() => {
-                setView('learned');
-                closeWindow();
-              }}
-            />
-          ) : (
-            <WordDetailSheet
-              word={detail}
-              onClose={() => closeWindow()}
-              onRemove={handleRemove}
-              /**
-               * A word the catalog SPEAKS is reviewed right here, as a
-               * flashcard over the clip that says it. A word it does not — a
-               * starter-deck word with no clip — has nothing to play, so it
-               * falls back to the old behaviour: arm a session and hand the
-               * user to the feed.
-               */
-              onReview={(word, occurrence, video) => {
-                if (occurrence && video) {
-                  setPlaying({ occurrence, video, mode: 'review' });
-                } else {
-                  // No clip says it: train it right here. Never the feed.
-                  setDrillOnly(true);
-                }
-              }}
-              onHear={(occurrence, video) =>
-                setPlaying({ occurrence, video, mode: 'listen' })
-              }
-            />
-          ))}
       </Modal>
     </View>
   );
@@ -1017,7 +956,6 @@ const styles = StyleSheet.create({
   /** Three short segments, the "of 3" felt not read. */
   meter: { flexDirection: 'row', gap: 3, marginTop: 8 },
   meterSeg: { backgroundColor: 'rgba(242,245,243,0.12)', borderRadius: 999, height: 4, width: 12 },
-  meterSegOn: { backgroundColor: '#5ee6a8' },
   badge: {
     alignItems: 'center',
     borderRadius: 999,

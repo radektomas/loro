@@ -2,7 +2,7 @@
   "expo": {
     "name": "Loro",
     "slug": "radektomas",
-    "version": "1.9.9",
+    "version": "1.9.10",
     "icon": "./assets/icon.png",
     "scheme": "loro",
     "orientation": "portrait",

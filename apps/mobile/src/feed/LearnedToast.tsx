@@ -406,9 +406,10 @@ export function LearnedToast({
     () =>
       subscribeToTripMoment((next) => {
         if (!activeRef.current) return;
-        // In the feed, these two play in the top strip (CollectionChips
-        // DayDots) since 2026-11-03: rising here they covered the subtitles.
-        if (fromTabRef.current && (next.kind === 'oneAway' || next.kind === 'arrived')) return;
+        // In the feed, all of them play in the top-left strip (CollectionChips
+        // DayDots): "one word to" and "arrived" since 2026-11-03, the first
+        // save since 2026-12-07 ("on the top left not to disturb").
+        if (fromTabRef.current) return;
         setTrip((cur) => cur ?? next);
       }),
     []

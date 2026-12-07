@@ -244,7 +244,7 @@ const TOMORROW_HOLD_MS = 2800;
 type Cheer = { id: number } & (
   | { kind: 'day' }
   | { kind: 'learned'; word: string }
-  /** A trip step (tripMoments: one word to the next city, or arrived). */
+  /** A trip step (tripMoments: the first word saved, one word to the next city, or arrived). */
   | { kind: 'trip'; lead: string; rest: string }
   /** Right after the day: how many words come back by tomorrow's reminder
       (Radek, 2026-11-18). Tomorrow's notification names the same number. */
@@ -312,18 +312,19 @@ function DayDots({
       ),
     []
   );
-  // The trip's two steps that used to rise out of the Words tab over the
-  // subtitles (Radek, 2026-11-03: "change the one word to and arrived to
-  // that so it doesn't jump in the subtitles"). The first-save and
-  // first-blue tips still rise from the tab: they teach, they need room.
+  // Every trip moment plays here, top left, the video playing on (Radek,
+  // 2026-11-03 for "one word to" and "arrived"; 2026-12-07 for the first
+  // save too: "on the top left not to disturb but still you can see").
+  // Nothing rises out of the Words tab in the feed any more.
   useEffect(
     () =>
       subscribeToTripMoment((m) => {
-        if (m.kind !== 'oneAway' && m.kind !== 'arrived') return;
         const cheer: Cheer =
           m.kind === 'arrived'
             ? { id: nextId.current++, kind: 'trip', lead: '¡Llegaste!', rest: ` · ${m.word}` }
-            : { id: nextId.current++, kind: 'trip', lead: m.word, rest: '' };
+            : m.kind === 'firstSave'
+              ? { id: nextId.current++, kind: 'trip', lead: m.word, rest: ' · your first word' }
+              : { id: nextId.current++, kind: 'trip', lead: m.word, rest: '' };
         setQueue((q) => [...q, cheer]);
       }),
     []

@@ -20,10 +20,14 @@ import Animated, {
   withRepeat,
   withSequence,
   withTiming,
+  ZoomIn,
 } from 'react-native-reanimated';
 import type { Cue, Word } from '@loro/core/types';
 import { tierFor } from '@loro/core/levels';
 import { normalizeAnswer, type AnswerMatch } from '@loro/core/srs';
+import { learnStep, type LearnStep } from '@loro/core/roadmap';
+import { storage } from '@loro/core/storage';
+import { StepPips } from '../vocab/learnColors';
 import { usePlayerClock } from '../player/PlayerHost';
 import { useRecallAnswer, useRecallView } from './RecallHost';
 import {
@@ -137,9 +141,21 @@ type BlankEstimate = { index: number; width: number };
 const TIER_CHIP_CHAR_W = 7;
 const TIER_CHIP_PAD_W = 10 + 4; // chip padding + the row gap
 
-export function blankSlotWidth(answerLength: number, gloss: string, tier: string | null): number {
+/** The recall blank's step chip (●○○): three 7pt pips, their gaps, padding and the row gap. */
+const STEP_CHIP_W = 3 * 7 + 2 * 4 + 10 + 4;
+
+export function blankSlotWidth(
+  answerLength: number,
+  gloss: string,
+  tier: string | null,
+  stepChip = false
+): number {
   const slot = Math.max(4, answerLength + 1, Math.min(gloss.length, 14)) * APPROX_CHAR_PT;
-  return slot + (tier ? tier.length * TIER_CHIP_CHAR_W + TIER_CHIP_PAD_W : 0);
+  return (
+    slot +
+    (tier ? tier.length * TIER_CHIP_CHAR_W + TIER_CHIP_PAD_W : 0) +
+    (stepChip ? STEP_CHIP_W : 0)
+  );
 }
 
 function sizeFor(
@@ -375,6 +391,15 @@ export const Karaoke = memo(function Karaoke({
 
   const [trackWidth, setTrackWidth] = useState(0);
   const translation = cue ? (cue.translations[language] ?? cue.translations.en ?? '') : '';
+  /**
+   * Your word's step before you type it (learnColors, Radek 2026-12-07):
+   * the chip left of the blank says how many of its 3 right answers it has.
+   * Read once per planned blank, from storage, like the planner does.
+   */
+  const recallStep = useMemo<LearnStep | null>(
+    () => (blank && blank.kind === 'recall' ? learnStep(blank.word.text, storage.getSavedWords()) : null),
+    [blank]
+  );
   // An unanswered blank is measured at its slot's width, not its word's.
   const blankEstimate = useMemo<BlankEstimate | null>(
     () =>
@@ -384,11 +409,12 @@ export const Karaoke = memo(function Karaoke({
             width: blankSlotWidth(
               blank.word.text.length,
               blank.word.translation,
-              blank.kind === 'level' ? tierFor(blank.word.level).name : null
+              blank.kind === 'level' ? tierFor(blank.word.level).name : null,
+              recallStep !== null
             ),
           }
         : null,
-    [blank, blankResult]
+    [blank, blankResult, recallStep]
   );
   const size = useMemo(
     () => (cue ? sizeFor(cue.words, translation, trackWidth - 32, blankEstimate) : SIZE_TIERS[0]),
@@ -416,6 +442,7 @@ export const Karaoke = memo(function Karaoke({
                       kind={blank.kind}
                       celebrating={celebrating}
                       learned={recall?.learned.has(cueIndex) ?? false}
+                      stepTo={recall?.steppedUp.get(cueIndex) ?? null}
                     />
                   );
                 }
@@ -433,6 +460,7 @@ export const Karaoke = memo(function Karaoke({
                     // user's level. They differ whenever the exact band had no
                     // material in this video.
                     tier={blank.kind === 'level' ? tierFor(blank.word.level).name : null}
+                    step={recallStep}
                   />
                 );
               }
@@ -586,6 +614,7 @@ function BlankSlot({
   gloss,
   kind,
   tier,
+  step = null,
 }: {
   /** Length of the word being recalled — sizes the slot. */
   answerLength: number;
@@ -595,6 +624,8 @@ function BlankSlot({
   kind: 'recall' | 'level';
   /** Tier name for a level blank, null for recall. */
   tier: string | null;
+  /** A recall blank's word: how many of its 3 right answers it has (learnColors). */
+  step?: LearnStep | null;
 }) {
   const answer = useRecallAnswer();
   const size = useContext(SizeContext);
@@ -619,6 +650,12 @@ function BlankSlot({
       {isLevel && tier && (
         <View style={styles.tierChip}>
           <Text style={styles.tierChipText}>{tier}</Text>
+        </View>
+      )}
+      {/* Your word's road to learned, where you write it: ●○○ (2026-12-07). */}
+      {!isLevel && step !== null && (
+        <View style={styles.stepChip}>
+          <StepPips step={step} size={7} dim="rgba(242,245,243,0.22)" />
         </View>
       )}
       <View style={[styles.word, styles.blank, { minWidth: width }]}>
@@ -760,6 +797,7 @@ function RevealedWord({
   kind,
   celebrating,
   learned,
+  stepTo = null,
 }: {
   text: string;
   result: AnswerMatch;
@@ -769,6 +807,9 @@ function RevealedWord({
   /** This answer made the word LEARNED: gold instead of mint, a longer
       bloom, and a star that rises off the word (Radek, 2026-11-03, "B"). */
   learned: boolean;
+  /** This answer moved the word one step (1 or 2 of 3): the step chip pops
+      in beside the word with that pip filled (Radek, 2026-12-07). */
+  stepTo?: 1 | 2 | null;
 }) {
   const reduceMotion = useReduceMotion();
   const scale = useSharedValue(1);
@@ -850,7 +891,12 @@ function RevealedWord({
    * feathers escape while the glow stays contained.
    */
   return (
-    <View style={styles.revealWrap}>
+    <View style={[styles.revealWrap, stepTo !== null && !gold && styles.revealWithStep]}>
+      {stepTo !== null && !gold && (
+        <Animated.View entering={reduceMotion ? undefined : ZoomIn.springify().damping(9)} style={styles.stepChip}>
+          <StepPips step={stepTo} size={7} dim="rgba(242,245,243,0.22)" />
+        </Animated.View>
+      )}
       <Animated.View style={[styles.word, styles.revealBox, boxStyle]}>
         {/* The fill sits behind the text so the word stays readable through it. */}
         <Animated.View
@@ -980,6 +1026,15 @@ const styles = StyleSheet.create({
   /** Non-clipping host for the feather burst — see RevealedWord. Sizes to the
       word, so the line's wrap behaviour is unchanged by the extra level. */
   revealWrap: { position: 'relative' },
+  /** A step-up reveal carries its chip on the left, like the blank did. */
+  revealWithStep: { alignItems: 'center', flexDirection: 'row', gap: 4 },
+  /** The recall blank's step (●○○), in the level tier chip's slot and shape. */
+  stepChip: {
+    backgroundColor: 'rgba(94,230,168,0.14)',
+    borderRadius: 6,
+    paddingHorizontal: 5,
+    paddingVertical: 4,
+  },
   /** The reveal needs its own box so the glow can be absolutely positioned
       behind the word without escaping the rounded corners. */
   revealBox: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },

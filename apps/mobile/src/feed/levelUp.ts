@@ -1,6 +1,4 @@
-import { storage } from '@loro/core/storage';
-import { distinctWords } from '@loro/core/progress';
-import { onLearnedFace } from './wordLearned';
+import { levelTotal } from './wordLearned';
 import { TIER_LEARNED, TIERS, tierForLearned, type LearnedTier } from '@loro/core/levels';
 import { track } from '../platform/analytics';
 import { storageDriver } from '../platform/storage';
@@ -25,10 +23,12 @@ export type LevelUpRaise = LearnedTier;
 
 const listeners = new Set<(raise: LevelUpRaise) => void>();
 
+/** The level's count: learned saved words plus blue words typed right
+    (wordLearned.levelTotal, Radek 2026-12-07 "B"). A blue answer can climb
+    the ladder now, and RecallHost already asks maybeLevelUp after any right
+    answer, blue or recall. */
 function learnedCount(): number {
-  let n = 0;
-  for (const w of distinctWords(storage.getSavedWords())) if (onLearnedFace(w)) n++;
-  return n;
+  return levelTotal();
 }
 
 function seenTier(): number | null {

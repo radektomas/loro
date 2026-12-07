@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Dimensions,
   Pressable,
   ScrollView,
@@ -8,6 +7,13 @@ import {
   Text,
   View,
 } from 'react-native';
+import Animated, {
+  Easing,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { SavedWord, Video } from '@loro/core/types';
 import { getCatalog } from '@loro/core/catalog';
@@ -18,50 +24,53 @@ import {
   type ExplanationLang,
   type WordExplanation,
 } from '@loro/core/explanations';
-import {
-  findWordOccurrences,
-  pickReplayOccurrence,
-  type WordOccurrence,
-} from '@loro/core/occurrences';
-import { KNOWN_BOX, normalizeAnswer } from '@loro/core/srs';
-import { isLocked } from '@loro/core/roadmap';
+import { normalizeAnswer } from '@loro/core/srs';
+import { isLocked, learnStep, type LearnStep } from '@loro/core/roadmap';
 import { spokenSurfacesCached } from '@loro/core/occurrences';
 import { whereItIs } from './whereItIs';
 import { storage } from '@loro/core/storage';
 import { getExplanations } from '../platform/explanations';
+import { track } from '../platform/analytics';
 import { SentenceWithHit, TranslationWithHit } from '../feed/SentenceWithHit';
+import { STEP_COLOR, StepPips, stepLine } from './learnColors';
 
 /**
- * The word-detail sheet on the Words tab — tap a row, get everything the app
- * knows about that word: translation, schedule, the pregenerated explanation
- * (usage note, grammar, register — see core/explanations.ts), real example
- * sentences from the catalog, and the "hear it in a video" jump.
+ * THE WORD CARD — a flashcard (Radek, 2026-12-07: instead of "watch it in
+ * the video" and the three practice exercises, "just a flashcard where you
+ * tap the word and see the explanation on it and it takes just a tap").
+ *
+ *   front   the word, big, in its step colour (learnColors), its pips and
+ *           "Written right 1 of 3", and the rule in one line: write it right
+ *           3 times in your videos and it is learned
+ *   back    one tap: the meaning, the sentence it was saved from (Spanish
+ *           and English), the pregenerated explanation when the blob has
+ *           one, and where it is on its way back
+ *
+ * A LOOK, NOT A REVIEW. Flipping writes nothing: only writing the word right
+ * in a video moves it (Radek picked "A, just a look"). That keeps "learned"
+ * meaning written right three times. ▶ Hear it in a video, Practise now and
+ * the three-exercise set (PracticeDrill) are gone: 11 of 210 store installs
+ * ever ran the set, and the feed has brought saves back on its own since
+ * 1.9.8.
  *
  * THE LOOK IS feed/WordSheet.tsx's ModalShell — a panel hugging its content
  * with a max-height cap, only the text scrolling, over a tappable dimmed
- * backdrop. That shell shipped because it cannot silently fail on device (the
- * gorhom path did, twice) and this inherits the verdict rather than
- * re-litigating it.
+ * backdrop.
  *
  * ⚠️ THE <Modal> ITSELF LIVES IN VocabScreen, not here, and must stay there.
- * The Words screen presents exactly one native window and swaps its contents
- * between this sheet and the hear-it player; when each owned its own <Modal>,
- * one could outlive the other and an orphaned window swallows every touch —
- * the Words list came back frozen. This renders panel content, nothing more.
+ * The Words screen presents exactly one native window; when each sheet owned
+ * its own <Modal>, one could outlive the other and an orphaned window
+ * swallowed every touch. This renders panel content, nothing more.
  *
  * EXPLANATIONS ARE A NICETY, STRUCTURALLY. getExplanations() resolves null on
- * anything short of a validated blob (offline, not yet published, broken
- * publish) and the section simply does not render — the sheet is complete
- * without it. Never a spinner that blocks the words the user already owns.
- *
- * EXAMPLES ARE REAL CUES, resolved from the catalog by {videoId, cueIndex} at
- * render time. A reference can dangle — the blob and the catalog publish
- * independently, and videos get pruned — so a missing video or cue skips that
- * example silently (the renderer's case to handle, per explanations.ts).
+ * anything short of a validated blob and the section simply does not render.
+ * The saved sentence is always there, so the back is never empty.
  */
 
 const WINDOW_HEIGHT = Dimensions.get('window').height;
 const MAX_PANEL_HEIGHT = Math.round(WINDOW_HEIGHT * 0.8);
+/** Half a flip: the card narrows to an edge, the face swaps, it opens again. */
+const HALF_FLIP_MS = 130;
 
 /** The user's gloss language if the explanations carry it, else English. */
 function explanationLang(): ExplanationLang {
@@ -88,98 +97,46 @@ export function WordDetailSheet({
   word,
   onClose,
   onRemove,
-  onReview,
-  onHear,
 }: {
   word: SavedWord;
   onClose: () => void;
   /** Called after the user confirms removal; the caller owns the storage call. */
   onRemove: (word: SavedWord) => void;
-  /**
-   * Review this word. `occurrence` is the clip that says it — when there is
-   * one, the review happens in this same window as a flashcard; when there is
-   * not, the caller falls back to arming a session in the feed.
-   *
-   * This must NOT also call onClose: on the fallback path the dismissal and
-   * the tab change would land in one commit, which is the shape that stranded
-   * a native window before.
-   */
-  onReview: (
-    word: SavedWord,
-    occurrence: WordOccurrence | null,
-    video: Video | null
-  ) => void;
-  /** Swap this window's contents to the hear-it player. */
-  onHear: (occurrence: WordOccurrence, video: Video) => void;
 }) {
   const insets = useSafeAreaInsets();
 
   const [explanations, setExplanations] =
     useState<ReadonlyMap<string, WordExplanation> | null>(null);
-  const [loadingExplanations, setLoadingExplanations] = useState(false);
+  const [back, setBack] = useState(false);
+  const turn = useSharedValue(1);
 
-  // Lazy-load on first open of ANY word — one fetch/parse per process, then
-  // every later open is a map lookup.
+  // Lazy-load on first open of ANY word — one fetch/parse per process.
   useEffect(() => {
     if (explanations !== null) return;
     let live = true;
-    setLoadingExplanations(true);
     void getExplanations().then((map) => {
-      if (!live) return;
-      setLoadingExplanations(false);
-      if (map) setExplanations(map);
+      if (live && map) setExplanations(map);
     });
     return () => {
       live = false;
     };
   }, [word, explanations]);
 
-  /**
-   * The word's catalog record + its explanation + the replay occurrence, all
-   * derived in one place. The catalog scan (findWordOccurrences) is a per-open
-   * fold over ~39k word tokens — single-digit milliseconds, and memoised for
-   * the sheet's lifetime, so no index to build or invalidate.
-   *
-   * There is no held-over copy of `word` for the exit animation any more: the
-   * screen keeps this sheet mounted with its word intact until the window has
-   * finished dismissing, so there is nothing to hold over.
-   */
+  // A new word opens on its front.
+  useEffect(() => {
+    setBack(false);
+    turn.value = 1;
+  }, [word, turn]);
+
+  /** The word's catalog record, for the saved sentence and the explanation. */
   const derived = useMemo(() => {
     // Reels AND the shelves: a word saved from Peppa is said in Peppa.
     const catalog = [...getCatalog(), ...collectionVideos];
     const sourceVideo = catalog.find((v) => v.id === word.videoId) ?? null;
-    const occurrences = findWordOccurrences(catalog, word.text);
-    const hearOccurrence = pickReplayOccurrence(
-      occurrences,
-      { videoId: word.videoId, cueIndex: word.cueIndex },
-      { requireYoutube: true }
-    );
-    /**
-     * WHERE TO REVIEW IT, which is a different question from where to hear it.
-     * pickReplayOccurrence deliberately EXCLUDES the cue the word was saved
-     * from — hearing it somewhere new is the point of that button. A review
-     * wants the opposite: the sentence the user already has a memory of, and
-     * only failing that, anywhere else that says it.
-     */
-    const reviewOccurrence =
-      occurrences.find(
-        (o) =>
-          o.videoId === word.videoId &&
-          o.cueIndex === word.cueIndex &&
-          o.youtubeId !== null
-      ) ??
-      occurrences.find((o) => o.videoId === word.videoId && o.youtubeId !== null) ??
-      occurrences.find((o) => o.youtubeId !== null) ??
-      null;
-    return { catalog, sourceVideo, hearOccurrence, reviewOccurrence };
+    return { catalog, sourceVideo };
   }, [word]);
 
-  /**
-   * Surface -> lemma, walked through the dictionaries the same way WordSheet
-   * does (lookupGloss keys on normalizeSurface). The source video's dictionary
-   * is authoritative; any other video that glosses the word is a fallback —
-   * the same lemma by construction of the gloss pipeline.
-   */
+  /** Surface → lemma through the dictionaries, as WordSheet does. */
   const explanation = useMemo(() => {
     if (!explanations) return null;
     const key = normalizeSurface(word.text);
@@ -195,37 +152,56 @@ export function WordDetailSheet({
   }, [word, explanations, derived]);
 
   const lang = explanationLang();
-  const now = Date.now();
 
   /**
-   * WHERE IT IS (2026-11-24). The card used to lead with "Review it now":
-   * since training left the road, the feed moves a word and this says
-   * where it is on its way — the road's own line (whereItIs), plus the
-   * two cases the road cannot show: a word waiting behind the open window
-   * (locked) and a blue word, known from a video but never saved.
+   * WHERE IT IS: the step (learnStep, the same one the road and the feed's
+   * chip draw), plus the two cases with no step — a blue word known from a
+   * video but never saved, and a word waiting behind the open window.
    */
-  const where = useMemo(() => {
+  const status = useMemo(() => {
     const all = storage.getSavedWords();
     const key = normalizeAnswer(word.text);
     const saved = all.some((w) => normalizeAnswer(w.text) === key);
-    if (!saved) return { saved, line: 'You knew it in a video ✓' };
-    const line = whereItIs(word, now, spokenSurfacesCached(getCatalog()));
-    // A learned word still comes back now and then, further apart each time.
-    if (word.state === 'known') return { saved, line: `Learned ✓ · ${line.charAt(0).toLowerCase()}${line.slice(1)}` };
-    if (isLocked(word, all)) return { saved, line: 'Waiting on your road. It opens as you learn the words before it.' };
-    return { saved, line };
-    // `now` is read at render; the card is short-lived.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (!saved) return { saved, step: null as LearnStep | null, line: 'You knew it in a video ✓', locked: false };
+    const step = learnStep(word.text, all) ?? 0;
+    const locked = step !== 'learned' && isLocked(word, all);
+    const where = whereItIs(word, Date.now(), spokenSurfacesCached(getCatalog()));
+    const line = locked
+      ? 'Waiting on your road. It opens as you learn the words before it.'
+      : step === 'learned'
+        ? `Learned ✓ · ${where.charAt(0).toLowerCase()}${where.slice(1)}`
+        : where;
+    return { saved, step, line, locked };
   }, [word]);
 
-  const stateLabel: Record<SavedWord['state'], string> = {
-    lapsed: 'Missed',
-    new: 'Just saved',
-    learning: 'Getting it',
-    known: 'Learned',
+  /** A blue word (never saved) keeps the feed's level blue. */
+  const colour = status.step === null ? '#57b3f2' : STEP_COLOR[status.step];
+
+  /** The saved sentence: the cue the word was saved from, and its translation. */
+  const sentence = useMemo(() => {
+    const video = derived.sourceVideo;
+    if (!video) return null;
+    const words = cueWords(video, word.cueIndex);
+    if (!words) return null;
+    const cue = video.cues[word.cueIndex];
+    const translation = cue?.translations[lang] ?? cue?.translations.en ?? null;
+    return { words, translation };
+  }, [derived, word, lang]);
+
+  const flip = () => {
+    const next = !back;
+    if (next) track('word_card_flipped', { step: status.step === null ? 'blue' : String(status.step) });
+    turn.value = withTiming(0, { duration: HALF_FLIP_MS, easing: Easing.in(Easing.quad) }, (done) => {
+      if (!done) return;
+      runOnJS(setBack)(next);
+      turn.value = withTiming(1, { duration: HALF_FLIP_MS, easing: Easing.out(Easing.quad) });
+    });
   };
-  /** Hear it: somewhere new first (pickReplayOccurrence), else where it was saved. */
-  const listenOccurrence = derived.hearOccurrence ?? derived.reviewOccurrence;
+  const flipStyle = useAnimatedStyle(() => ({
+    transform: [{ scaleX: Math.max(turn.value, 0.02) }],
+  }));
+
+  const hitKey = normalizeSurface(word.text);
 
   return (
     <>
@@ -235,129 +211,101 @@ export function WordDetailSheet({
           <View style={styles.handle} />
         </View>
 
-        <ScrollView
-          style={styles.scroll}
-          contentContainerStyle={styles.scrollContent}
-        >
-          <Text style={styles.word}>{cleanWord(word.text)}</Text>
-          <Text style={styles.translation}>{word.translation}</Text>
-
-          {/* The schedule, in the vocab list's own vocabulary. The dot meter
-              that sat here went with the list's (2026-09-01, "nobody gets
-              that" — see VocabScreen's ProgressCount): the sheet has room
-              for the whole sentence, so it says it. Progress is measured
-              against KNOWN_BOX, the exact threshold the state flips on. */}
-          {where.saved && word.state !== 'known' && (
-            <View style={styles.srsRow}>
-              <Text style={styles.srsState}>{stateLabel[word.state]}</Text>
-              {(word.state === 'new' || word.state === 'learning') && (
-                <Text style={styles.srsCount}>
-                  {Math.min(word.box, KNOWN_BOX)} of {KNOWN_BOX} right
-                </Text>
-              )}
-            </View>
-          )}
-          <Text style={[styles.where, where.line.includes('in your videos now') || where.line.startsWith('In your videos') ? styles.whereNow : null]}>
-            {where.line}
-          </Text>
-
-          {/* The pregenerated explanation — absent without comment when the
-              blob has nothing (or has not arrived). */}
-          {explanation && (
-            <View style={styles.explainBlock}>
-              <Text style={styles.explainUsage}>{explanation.usage[lang]}</Text>
-              {explanation.grammar && (
-                <Text style={styles.explainGrammar}>{explanation.grammar[lang]}</Text>
-              )}
-              <View style={styles.chipRow}>
-                <Text style={styles.posChip}>{explanation.pos}</Text>
-                {explanation.register && REGISTER_LABEL[explanation.register] && (
-                  <Text style={styles.registerChip}>
-                    {REGISTER_LABEL[explanation.register]}
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+          <Pressable
+            onPress={flip}
+            accessibilityRole="button"
+            accessibilityLabel={back ? `${cleanWord(word.text)}: ${word.translation}` : cleanWord(word.text)}
+            accessibilityHint={back ? 'Flips back to the word' : 'Shows what it means'}
+          >
+            <Animated.View style={[styles.card, back && styles.cardBack, flipStyle]}>
+              {!back ? (
+                <View style={styles.front}>
+                  {status.step !== null && (
+                    <View style={styles.stepRow}>
+                      <StepPips step={status.step} size={11} />
+                      <Text style={[styles.stepText, { color: colour }]}>{stepLine(status.step)}</Text>
+                    </View>
+                  )}
+                  <Text style={[styles.bigWord, { color: colour }]} adjustsFontSizeToFit numberOfLines={2}>
+                    {cleanWord(word.text)}
                   </Text>
-                )}
-              </View>
-
-              {/* Real spoken sentences, never invented ones. */}
-              {explanation.examples.map((example, i) => {
-                const video = derived.catalog.find((v) => v.id === example.videoId);
-                if (!video) return null;
-                const words = cueWords(video, example.cueIndex);
-                if (!words) return null;
-                const key = normalizeSurface(word.text);
-                const cueTranslation =
-                  video.cues[example.cueIndex]?.translations[lang] ??
-                  video.cues[example.cueIndex]?.translations.en ??
-                  null;
-                return (
-                  <View key={`${example.videoId}-${example.cueIndex}-${i}`}
-                    style={styles.example}>
-                    <SentenceWithHit
-                      words={words}
-                      isHit={(w) => normalizeSurface(w.text) === key}
-                      style={styles.exampleEs}
-                    />
-                    {cueTranslation && (
-                      <TranslationWithHit
-                        text={cueTranslation}
-                        gloss={word.translation}
-                        style={styles.exampleTr}
-                      />
-                    )}
+                  {/* The rule, where the word is: the answer to "I don't
+                      understand how I'm going to learn" (day-0 feedback,
+                      2026-12-02). */}
+                  {status.step !== null && status.step !== 'learned' && !status.locked && (
+                    <Text style={styles.rule}>Write it right 3 times in your videos and it’s learned.</Text>
+                  )}
+                  <Text style={styles.tapHint}>Tap to see what it means</Text>
+                </View>
+              ) : (
+                <View style={styles.backFace}>
+                  {/* THE BACK IS THE OTHER SIDE OF A CARD (Radek, 2026-12-07:
+                      "needs to be nicer, more recognizable the translation
+                      meanings"): a light face with dark ink, so the flip is
+                      unmistakable, and the meaning is the headline. */}
+                  <View style={styles.backTop}>
+                    <Text style={styles.backWord} numberOfLines={1}>{cleanWord(word.text)}</Text>
+                    {status.step !== null && <StepPips step={status.step} size={8} dim="rgba(6,19,13,0.14)" />}
                   </View>
-                );
-              })}
-            </View>
-          )}
-          {!explanation && loadingExplanations && (
-            <View style={styles.explainLoading}>
-              <ActivityIndicator color="rgba(242,245,243,0.4)" size="small" />
-            </View>
-          )}
+
+                  <Text style={styles.eyebrow}>MEANS</Text>
+                  <Text style={styles.meaning} adjustsFontSizeToFit numberOfLines={3}>
+                    {word.translation}
+                  </Text>
+                  {explanation && (
+                    <View style={styles.chipRow}>
+                      <Text style={styles.posChip}>{explanation.pos}</Text>
+                      {explanation.register && REGISTER_LABEL[explanation.register] && (
+                        <Text style={styles.registerChip}>{REGISTER_LABEL[explanation.register]}</Text>
+                      )}
+                    </View>
+                  )}
+
+                  {sentence && (
+                    <>
+                      <Text style={[styles.eyebrow, styles.eyebrowGap]}>IN YOUR VIDEO</Text>
+                      <View style={styles.quote}>
+                        <SentenceWithHit
+                          words={sentence.words}
+                          isHit={(w) => normalizeSurface(w.text) === hitKey}
+                          style={styles.quoteEs}
+                          hitStyle={styles.quoteHit}
+                        />
+                        {sentence.translation && (
+                          <TranslationWithHit
+                            text={sentence.translation}
+                            gloss={word.translation}
+                            style={styles.quoteEn}
+                            hitStyle={styles.quoteEnHit}
+                          />
+                        )}
+                      </View>
+                    </>
+                  )}
+
+                  {explanation && (
+                    <>
+                      <Text style={[styles.eyebrow, styles.eyebrowGap]}>HOW IT’S USED</Text>
+                      <Text style={styles.explainUsage}>{explanation.usage[lang]}</Text>
+                      {explanation.grammar && (
+                        <Text style={styles.explainGrammar}>{explanation.grammar[lang]}</Text>
+                      )}
+                    </>
+                  )}
+                  <Text style={styles.backHint}>Tap to flip back</Text>
+                </View>
+              )}
+            </Animated.View>
+          </Pressable>
+
+          <Text style={[styles.where, status.line.startsWith('In your videos') && styles.whereNow]}>
+            {status.line}
+          </Text>
         </ScrollView>
 
-        <View style={styles.footer}>
-          {/* HEAR IT LEADS (2026-11-24). Practising here used to be the
-              primary action; 11 of 210 store installs ever did it, and the
-              feed now brings the word back on its own. Hidden, not
-              disabled, when no video says it. */}
-          {listenOccurrence && (
-            <Pressable
-              onPress={() => {
-                const clip = derived.catalog.find((v) => v.id === listenOccurrence.videoId) ?? null;
-                if (!clip) return;
-                // A content swap inside the window that is already up —
-                // no dismissal, no second presentation, nothing to race.
-                onHear(listenOccurrence, clip);
-              }}
-              accessibilityRole="button"
-              accessibilityHint="Opens a video where this word is spoken"
-              style={({ pressed }) => [styles.hearButton, pressed && styles.pressed]}
-            >
-              <Text style={styles.hearLabel}>▶ Hear it in a video</Text>
-            </Pressable>
-          )}
-
-          {/* Practice stays, small, for whoever wants it now: the clip that
-              says it as a flashcard, then the set (PracticeDrill). One paid
-              user ran 50 sets — it costs nothing to keep. */}
-          {where.saved && (
-            <Pressable
-              onPress={() => {
-                const occ = derived.reviewOccurrence;
-                const clip = occ
-                  ? (derived.catalog.find((v) => v.id === occ.videoId) ?? null)
-                  : null;
-                onReview(word, occ && clip ? occ : null, clip);
-              }}
-              accessibilityRole="button"
-              accessibilityHint="Type it from memory, a few times"
-              style={({ pressed }) => [styles.practiseButton, pressed && styles.pressed]}
-            >
-              <Text style={styles.practiseLabel}>Practise now</Text>
-            </Pressable>
-          )}
-          {where.saved && (
+        {status.saved && (
+          <View style={styles.footer}>
             <Pressable
               onPress={() => {
                 onRemove(word);
@@ -369,9 +317,8 @@ export function WordDetailSheet({
             >
               <Text style={styles.removeLabel}>Remove from my words</Text>
             </Pressable>
-          )}
-        </View>
-
+          </View>
+        )}
       </View>
     </>
   );
@@ -404,24 +351,76 @@ const styles = StyleSheet.create({
     width: 36,
   },
   scroll: { flexShrink: 1 },
-  scrollContent: { paddingHorizontal: 24, paddingTop: 8, paddingBottom: 4 },
+  scrollContent: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 4 },
   footer: { paddingHorizontal: 24 },
-  word: { color: '#f2f5f3', fontSize: 30, fontWeight: '700', letterSpacing: -0.5 },
-  translation: { color: '#5ee6a8', fontSize: 20, fontWeight: '600', marginTop: 6 },
-  srsRow: { alignItems: 'center', flexDirection: 'row', gap: 10, marginTop: 12 },
-  srsState: { color: 'rgba(242,245,243,0.6)', fontSize: 12, fontWeight: '700' },
-  srsCount: { color: 'rgba(242,245,243,0.45)', fontSize: 12, fontWeight: '600' },
-  where: { color: 'rgba(242,245,243,0.55)', fontSize: 13, fontWeight: '600', lineHeight: 18, marginTop: 8 },
-  whereNow: { color: '#5ee6a8' },
-  explainBlock: {
-    borderTopColor: 'rgba(242,245,243,0.08)',
-    borderTopWidth: 1,
-    marginTop: 16,
-    paddingTop: 14,
+  card: {
+    backgroundColor: '#1a241f',
+    borderColor: 'rgba(242,245,243,0.08)',
+    borderRadius: 22,
+    borderWidth: 1,
+    minHeight: 250,
+    paddingHorizontal: 22,
+    paddingVertical: 20,
   },
-  explainUsage: { color: 'rgba(242,245,243,0.85)', fontSize: 14, lineHeight: 21 },
-  explainGrammar: {
+  front: { alignItems: 'center', flex: 1, justifyContent: 'center', minHeight: 210 },
+  stepRow: { alignItems: 'center', flexDirection: 'row', gap: 8 },
+  stepText: { fontSize: 13, fontWeight: '800' },
+  bigWord: { fontSize: 44, fontWeight: '900', letterSpacing: -0.8, marginTop: 18, textAlign: 'center' },
+  rule: {
+    color: 'rgba(242,245,243,0.6)',
+    fontSize: 13,
+    fontWeight: '600',
+    lineHeight: 18,
+    marginTop: 14,
+    textAlign: 'center',
+  },
+  tapHint: {
+    color: 'rgba(242,245,243,0.35)',
+    fontSize: 12,
+    fontWeight: '700',
+    marginTop: 18,
+    textAlign: 'center',
+  },
+  /** The back: paper, not the panel's dark green. */
+  cardBack: { backgroundColor: '#f4f6f2', borderColor: 'rgba(6,19,13,0.06)' },
+  backFace: { minHeight: 210 },
+  backTop: { alignItems: 'center', flexDirection: 'row', gap: 10, justifyContent: 'space-between' },
+  backWord: { color: 'rgba(6,19,13,0.55)', flexShrink: 1, fontSize: 16, fontWeight: '800' },
+  eyebrow: { color: '#1d9a63', fontSize: 11, fontWeight: '900', letterSpacing: 1.2, marginTop: 16 },
+  eyebrowGap: { marginTop: 20 },
+  meaning: { color: '#06130d', fontSize: 34, fontWeight: '900', letterSpacing: -0.6, lineHeight: 39, marginTop: 4 },
+  quote: {
+    backgroundColor: 'rgba(29,154,99,0.08)',
+    borderLeftColor: '#1d9a63',
+    borderLeftWidth: 3,
+    borderRadius: 12,
+    marginTop: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  quoteEs: { color: '#06130d', fontSize: 17, fontWeight: '600', lineHeight: 24 },
+  quoteHit: { backgroundColor: 'rgba(94,230,168,0.45)', color: '#06130d', fontWeight: '900' },
+  quoteEn: { color: 'rgba(6,19,13,0.55)', fontSize: 14, lineHeight: 20, marginTop: 6 },
+  quoteEnHit: { color: '#06130d', fontWeight: '800' },
+  backHint: {
+    color: 'rgba(6,19,13,0.35)',
+    fontSize: 12,
+    fontWeight: '700',
+    marginTop: 20,
+    textAlign: 'center',
+  },
+  where: {
     color: 'rgba(242,245,243,0.55)',
+    fontSize: 13,
+    fontWeight: '600',
+    lineHeight: 18,
+    marginTop: 12,
+    textAlign: 'center',
+  },
+  whereNow: { color: '#5ee6a8' },
+  explainUsage: { color: 'rgba(6,19,13,0.85)', fontSize: 15, lineHeight: 22, marginTop: 6 },
+  explainGrammar: {
+    color: 'rgba(6,19,13,0.55)',
     fontSize: 13,
     fontStyle: 'italic',
     lineHeight: 19,
@@ -429,9 +428,9 @@ const styles = StyleSheet.create({
   },
   chipRow: { flexDirection: 'row', gap: 6, marginTop: 10 },
   posChip: {
-    backgroundColor: 'rgba(242,245,243,0.08)',
+    backgroundColor: 'rgba(6,19,13,0.07)',
     borderRadius: 6,
-    color: 'rgba(242,245,243,0.55)',
+    color: 'rgba(6,19,13,0.6)',
     fontSize: 11,
     fontWeight: '700',
     overflow: 'hidden',
@@ -439,42 +438,15 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   registerChip: {
-    backgroundColor: 'rgba(242,193,78,0.14)',
+    backgroundColor: 'rgba(242,193,78,0.25)',
     borderRadius: 6,
-    color: '#f2c14e',
+    color: '#8a5a00',
     fontSize: 11,
     fontWeight: '700',
     overflow: 'hidden',
     paddingHorizontal: 7,
     paddingVertical: 3,
   },
-  example: { marginTop: 12 },
-  exampleEs: { color: 'rgba(242,245,243,0.85)', fontSize: 14, lineHeight: 20 },
-  exampleTr: {
-    color: 'rgba(242,245,243,0.5)',
-    fontSize: 12,
-    lineHeight: 17,
-    marginTop: 2,
-  },
-  explainLoading: { alignItems: 'flex-start', marginTop: 16 },
-  hearButton: {
-    alignItems: 'center',
-    backgroundColor: '#5ee6a8',
-    borderRadius: 16,
-    justifyContent: 'center',
-    marginTop: 20,
-    paddingVertical: 14,
-  },
-  hearLabel: { color: '#06130d', fontSize: 16, fontWeight: '800' },
-  practiseButton: {
-    alignItems: 'center',
-    backgroundColor: 'rgba(242,245,243,0.10)',
-    borderRadius: 16,
-    justifyContent: 'center',
-    marginTop: 8,
-    paddingVertical: 12,
-  },
-  practiseLabel: { color: '#f2f5f3', fontSize: 14, fontWeight: '700' },
   removeButton: { alignItems: 'center', marginTop: 6, paddingVertical: 12 },
   removeLabel: { color: 'rgba(248,113,113,0.85)', fontSize: 13, fontWeight: '600' },
   pressed: { opacity: 0.7 },

@@ -14,6 +14,8 @@ import { runOnJS, useFrameCallback, useSharedValue } from 'react-native-reanimat
 import type { Video } from '@loro/core/types';
 import { storage } from '@loro/core/storage';
 import { noteBlueRight, tripMomentRecent, tripSnapshot } from './tripMoments';
+import { cardSlotFree } from './cardPacer';
+import { learnStep } from '@loro/core/roadmap';
 import { tierFor } from '@loro/core/levels';
 import { dueCount } from '@loro/core/progress';
 import type { AnswerMatch } from '@loro/core/srs';
@@ -103,6 +105,13 @@ export type RecallView = {
   /** cueIndex of answers that just made their word LEARNED: the reveal goes
       gold with a star (Radek, 2026-11-03), then the top strip names it. */
   learned: ReadonlySet<number>;
+  /** cueIndex -> the step a right answer just moved its word UP to (1 or 2
+      of 3; learnColors). The reveal fills that pip (Radek, 2026-12-07: make
+      "how many times a user has to write it" noticeable). Absent when the
+      answer did not move the word: early practice, a copy that is not the
+      word's least advanced, a miss, or the learning answer (that one is
+      `learned`). */
+  steppedUp: ReadonlyMap<number, 1 | 2>;
 };
 
 /** What the answer bar needs. */
@@ -439,6 +448,7 @@ export function RecallHost({
   const [plan, setPlan] = useState(EMPTY_PLAN);
   const [results, setResults] = useState<Map<number, AnswerMatch>>(new Map());
   const [learnedCues, setLearnedCues] = useState<Set<number>>(new Set());
+  const [steppedCues, setSteppedCues] = useState<Map<number, 1 | 2>>(new Map());
   const [heldIndex, setHeldIndex] = useState(-1);
 
   /**
@@ -700,6 +710,7 @@ export function RecallHost({
   useEffect(() => {
     setResults(new Map());
     setLearnedCues(new Set());
+    setSteppedCues(new Map());
     setHeldIndex(-1);
     heldSv.value = -1;
     resolvedMask.value = 0;
@@ -964,6 +975,7 @@ export function RecallHost({
       let learnedNow = false;
       if (entry.kind === 'recall') {
         const wasLearned = surfaceLearned(entry.word.text, storage.getSavedWords());
+        const stepBefore = learnStep(entry.word.text, storage.getSavedWords());
         const { word } = storage.gradeWord(
           entry.word.text,
           entry.word.videoId,
@@ -975,6 +987,15 @@ export function RecallHost({
           // Same handler as setResults above, so React batches both into the
           // render that reveals the word: it is gold from its first frame.
           setLearnedCues((prev) => new Set(prev).add(entry.cueIndex));
+        } else if (wasCorrect && word !== null && typeof stepBefore === 'number') {
+          // One step closer: the reveal fills the next pip. Only when the
+          // WORD moved (learnStep reads its least advanced copy), never for
+          // an early answer that srs treats as practice.
+          const stepAfter = learnStep(entry.word.text, storage.getSavedWords());
+          if (typeof stepAfter === 'number' && stepAfter > stepBefore && stepAfter > 0) {
+            const to = stepAfter as 1 | 2;
+            setSteppedCues((prev) => new Map(prev).set(entry.cueIndex, to));
+          }
         }
         flog(
           `grade "${entry.word.text}" ${match.toUpperCase()} -> ` +
@@ -1123,9 +1144,12 @@ export function RecallHost({
             // card — it only shows when no card took the moment.
             if (learnedNow) raiseWordLearned(entry.word);
             const raised = sessionComplete && (await maybeAskToSaveProgress());
-            // Never on top of a trip moment ("it's on your map"): the ask is
+            // Never on top of a trip moment: the ask is
             // not latched until it shows, so the next right answer gets it.
-            if (!raised && wasCorrect && !tripMomentRecent()) await maybeAskForPermission();
+            // cardSlotFree: not inside the tour, not right after another card,
+            // and never while the post-purchase reminder ask still waits:
+            // that one asks the same question with their own pace in it.
+            if (!raised && wasCorrect && !tripMomentRecent() && cardSlotFree('explainer')) await maybeAskForPermission();
           })();
         }, CELEBRATE_MS);
       }
@@ -1257,8 +1281,8 @@ export function RecallHost({
       }
       byCue.set(entry.cueIndex, entry);
     });
-    return { videoKey: video.id, byCue, results, learned: learnedCues };
-  }, [planned, video, plan, results, learnedCues, skippedBits, revealBlanksUntilHeld, heldIndex]);
+    return { videoKey: video.id, byCue, results, learned: learnedCues, steppedUp: steppedCues };
+  }, [planned, video, plan, results, learnedCues, steppedCues, skippedBits, revealBlanksUntilHeld, heldIndex]);
 
   const entry = heldIndex >= 0 ? (plan.entries[heldIndex] ?? null) : null;
 

@@ -14,7 +14,8 @@ import {
   trialReminderPending,
 } from '../platform/notifications';
 import { getPlan } from '../progress/plan';
-import { subscribeToReminderAsk, takeReminderAskDue } from './reminderAskBus';
+import { isReminderAskDue, subscribeToReminderAsk, takeReminderAskDue } from './reminderAskBus';
+import { claimCardSlot, releaseCardSlot, subscribeToCardSlot } from './cardPacer';
 
 /**
  * "YOU SAID EVERY DAY. WANT A NUDGE?" — the reminder ask, right after a
@@ -30,9 +31,12 @@ import { subscribeToReminderAsk, takeReminderAskDue } from './reminderAskBus';
  * launch. Either way the feed's explainer stays quiet for this session.
  *
  * Same contract as the feed's other cards (WidgetOffer): its own Modal above
- * the top strip, the player paused and yielded while it is up. The feed has
- * only just mounted when this rises, so the first clip can start loading
- * UNDER it; the clock reaction below pauses anything that starts while open.
+ * the top strip, the player paused and yielded while it is up. The clock
+ * reaction below pauses anything that starts while open.
+ *
+ * NOT THE SECOND THE TOUR ENDS (2026-12-07): it waits for a free slot in
+ * cardPacer.ts, two videos after the walkthrough, and it goes before the
+ * feedback and widget cards.
  */
 const TIMES = [
   { label: 'Morning', hour: 8, minute: 0 },
@@ -57,7 +61,10 @@ export function ReminderAsk({ onObscurePlayer }: { onObscurePlayer: (obscured: b
   const [copy, setCopy] = useState<{ pace: string | null; trial: boolean }>({ pace: null, trial: false });
 
   const show = useCallback(async (preview: boolean) => {
-    if (!preview && !(await canAskForPermission())) return;
+    if (!preview && !(await canAskForPermission())) {
+      releaseCardSlot();
+      return;
+    }
     notePermissionAskedThisSession();
     const prefs = getPrefs();
     const saved = TIMES.findIndex((t) => t.hour === prefs.hour && t.minute === prefs.minute);
@@ -67,17 +74,36 @@ export function ReminderAsk({ onObscurePlayer }: { onObscurePlayer: (obscured: b
     setOpen(true);
   }, []);
 
-  useEffect(() => {
-    if (takeReminderAskDue()) void show(false);
-    return subscribeToReminderAsk((preview) => {
-      if (preview) void show(true);
-      else if (takeReminderAskDue()) void show(false);
-    });
+  /** The purchase's ask, once the pacer has a slot for it. */
+  const tryDue = useCallback(() => {
+    if (!isReminderAskDue() || !claimCardSlot('reminder')) return;
+    if (!takeReminderAskDue()) {
+      releaseCardSlot();
+      return;
+    }
+    void show(false);
   }, [show]);
 
   useEffect(() => {
+    tryDue();
+    const offAsk = subscribeToReminderAsk((preview) => {
+      if (preview) void show(true);
+      else tryDue();
+    });
+    const offSlot = subscribeToCardSlot(tryDue);
+    return () => {
+      offAsk();
+      offSlot();
+    };
+  }, [show, tryDue]);
+
+  useEffect(() => {
     onObscurePlayer(open);
-    if (open) api.pause();
+    if (open) {
+      api.pause();
+      // promptObscured holds the screen now; the pacer's claim can go.
+      releaseCardSlot();
+    }
     return () => onObscurePlayer(false);
   }, [open, onObscurePlayer, api]);
 

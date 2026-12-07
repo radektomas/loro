@@ -2,7 +2,7 @@ import type { SavedWord } from '@loro/core/types';
 import { storage } from '@loro/core/storage';
 import { distinctWords, isLearned, learnedThisWeek } from '@loro/core/progress';
 import { normalizeAnswer } from '@loro/core/srs';
-import { nextUp } from '@loro/core/roadmap';
+import { levelWordCount, nextUp, type LevelKnownWord } from '@loro/core/roadmap';
 import { track } from '../platform/analytics';
 
 /**
@@ -62,6 +62,19 @@ export function learnedTotal(words: readonly SavedWord[] = storage.getSavedWords
   let n = 0;
   for (const w of distinctWords(words)) if (onLearnedFace(w)) n++;
   return n;
+}
+
+/**
+ * THE LEVEL'S COUNT (Radek, 2026-12-07, "B"): the Learned face's words PLUS
+ * the blue words typed right (core roadmap.levelWordCount). The ladder,
+ * its banner, the Progress level road and the level-up card all read this;
+ * the Learned face and the toast's "N learned" stay saved words only.
+ */
+export function levelTotal(
+  words: readonly SavedWord[] = storage.getSavedWords(),
+  levelKnown: readonly LevelKnownWord[] = storage.getLevelKnownWords()
+): number {
+  return levelWordCount(distinctWords(words).filter(onLearnedFace), levelKnown);
 }
 
 /** Earned this week — the Progress page's "learned this week". */

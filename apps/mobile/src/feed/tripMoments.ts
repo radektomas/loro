@@ -1,28 +1,35 @@
 import { storage } from '@loro/core/storage';
 import { cleanWord } from '@loro/core/dictionary';
 import { distinctWords } from '@loro/core/progress';
-import { countsOnTrip, tripPosition, tripStop, withLevelKnown } from '@loro/core/roadmap';
+import { tripPosition, tripStop, withLevelKnown } from '@loro/core/roadmap';
 import { storageDriver } from '../platform/storage';
 import { track } from '../platform/analytics';
 
 /**
  * THE TRIP, TOLD IN THE FEED (Radek, 2026-10-04: use Loro's side-of-the-
  * screen moment to tell the user "he can now see the word in Words and
- * train it", and when a city is close). Four moments, all milestones:
+ * train it", and when a city is close). Three moments, all milestones:
  *
  *   firstSave  the first word ever saved — it is waiting in Words.   once ever
- *   firstBlue  the first blue blank typed right — it is on the map.  once ever
  *   oneAway    a blue blank left one word to the next city.          once per city
  *   arrived    a blue blank completed the city.                      once per city
  *
- * RARE ON PURPOSE. The moment is a small Loro rising from the Words tab
- * while the video plays on (LearnedToast's TabMomentView), but it still pulls
- * the eye off the video. Never two within a minute, never two on one video;
- * a moment the throttle swallows is not marked shown, so it can come later.
+ * IN THE TOP-LEFT STRIP, ALL THREE (Radek, 2026-12-07: "the trip moments
+ * should just be on the top left not to disturb but still you can see").
+ * They play as a pill in the goal dots' seat (CollectionChips DayDots), the
+ * video playing on. Nothing rises from the Words tab in the feed any more.
+ *
+ * "¡Lo sabías! It's on your map" (the first blue blank typed right) is GONE,
+ * same day ("this needs to definitely go away"): it landed in the middle of
+ * the tour's first beat, two voices at once, and a 1.9.9 trial user called
+ * the first minute "extremely overwhelming, too many tutorials all at once".
+ *
+ * RARE ON PURPOSE. Never two within a minute, never two on one video; a
+ * moment the throttle swallows is not marked shown, so it can come later.
  * Training in Words needs none of this: the map is right there.
  */
 
-export type TripMomentKind = 'firstSave' | 'firstBlue' | 'oneAway' | 'arrived';
+export type TripMomentKind = 'firstSave' | 'oneAway' | 'arrived';
 
 export type TripMoment = {
   kind: TripMomentKind;
@@ -37,7 +44,6 @@ export type TripMoment = {
 };
 
 const KEY_FIRST_SAVE = 'loro.mobile.momentFirstSave';
-const KEY_FIRST_BLUE = 'loro.mobile.momentFirstBlue';
 /** The furthest stage each per-city moment has been shown for: { oneAway, arrived }. */
 const KEY_CITY = 'loro.mobile.momentCity';
 
@@ -183,25 +189,6 @@ export function noteBlueRight(
     ) {
       setCityShown({ ...shownCity, oneAway: after.stage });
     }
-    return;
-  }
-
-  if (!flag(KEY_FIRST_BLUE) && countsOnTrip(text)) {
-    if (
-      emit(
-        {
-          kind: 'firstBlue',
-          eyebrow: '¡Lo sabías!',
-          word: cleanWord(text),
-          line: "It's on your map now, in blue. Words you already know fill your cities too.",
-          foot: 'Tap to see it',
-          land: 'city',
-        },
-        videoId
-      )
-    ) {
-      setFlag(KEY_FIRST_BLUE);
-    }
   }
 }
 
@@ -211,7 +198,6 @@ export function devRaiseTripMoment(kind: TripMomentKind): void {
   const next = tripStop(pos.stage + 1).city;
   const samples: Record<TripMomentKind, TripMoment> = {
     firstSave: { kind, eyebrow: '¡Tu primera palabra!', word: 'esposa', line: "It comes back in your videos soon. Get it right and your trip begins in Madrid.", foot: 'Tap to see it in Words', land: 'word' },
-    firstBlue: { kind, eyebrow: '¡Lo sabías!', word: 'tiempo', line: "It's on your map now, in blue. Words you already know fill your cities too.", foot: 'Tap to see it', land: 'city' },
     oneAway: { kind, eyebrow: 'Almost there', word: `1 word to ${next}`, line: `tiempo counted on your trip. One more and you fly to ${next}.`, foot: 'Tap to see your next word', land: 'word' },
     arrived: { kind, eyebrow: '¡Llegaste!', word: next, line: 'tiempo was the last word you needed. Come see your map.', foot: 'Tap to open your map', land: 'city' },
   };

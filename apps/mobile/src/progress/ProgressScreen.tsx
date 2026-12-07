@@ -34,7 +34,7 @@ import {
   type DailyCounts,
 } from '@loro/core/progress';
 import { requestWordFocus, requestWordsView } from '../vocab/wordsView';
-import { onLearnedFace } from '../feed/wordLearned';
+import { levelTotal, onLearnedFace } from '../feed/wordLearned';
 import {
   formatTime,
   getPermissionState,
@@ -616,7 +616,8 @@ export function ProgressScreen({
                   : undefined
               }
             />
-            <LevelRoad learned={totals.learned} />
+            {/* The level counts blue words typed right too (levelTotal, 2026-12-07). */}
+            <LevelRoad learned={levelTotal(words)} />
 
             <Text style={styles.footNote}>
               {watchedIds.length} {watchedIds.length === 1 ? 'video' : 'videos'}{' '}

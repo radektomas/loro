@@ -61,6 +61,7 @@ import { NotificationPrompt } from './NotificationPrompt';
 import { ReminderAsk } from './ReminderAsk';
 import { FeedbackCard } from '../feedback/FeedbackCard';
 import { noteVideoForFeedback } from '../feedback/feedbackBus';
+import { noteCardObscured, noteFeedVideo, useCardSlotFree } from './cardPacer';
 import { WidgetOffer } from './WidgetOffer';
 import { RecallBar } from './RecallBar';
 import { RecallHost, useHeldBlank, useRecallReplay } from './RecallHost';
@@ -961,6 +962,11 @@ function FeedBody({
   useEffect(() => {
     setPromptObscured(menuOpen);
   }, [menuOpen]);
+  // The pacer spaces the asks out from whatever last held the screen (cardPacer.ts).
+  useEffect(() => {
+    noteCardObscured(promptObscured);
+  }, [promptObscured]);
+  const feedbackSlot = useCardSlotFree('feedback');
 
   /**
    * The tapped word, or null. Held HERE rather than in the slide because the
@@ -1547,11 +1553,12 @@ function FeedBody({
                   pace and a time to pick (ReminderAsk.tsx / reminderAskBus.ts). */}
               <ReminderAsk onObscurePlayer={setPromptObscured} />
               {/* "How's Loro so far?", once, on the first day (feedbackBus.ts).
-                  Waits while another card holds the screen or the feed is not
-                  the visible tab, then shows on its own. */}
+                  Waits while another card holds the screen, the feed is not
+                  the visible tab, or the pacer has no slot (cardPacer.ts),
+                  then shows on its own. */}
               <FeedbackCard
                 kind="day0"
-                blocked={!active || promptObscured}
+                blocked={!active || promptObscured || !feedbackSlot}
                 pausePlayer
                 onObscurePlayer={setPromptObscured}
               />
@@ -1907,7 +1914,9 @@ const Slide = memo(function Slide({
      * user swiping back to a video has not watched a second video.
      */
     trackOnce(`video:${video.id}`, 'video_watched', { videoId: video.id });
-    // The day-0 "How's Loro so far?" counts videos reached (feedbackBus.ts).
+    // The card pacer counts first, so an ask raised by this video sees it
+    // (cardPacer.ts); then the day-0 "How's Loro so far?" (feedbackBus.ts).
+    noteFeedVideo(video.id);
     noteVideoForFeedback(video.id);
   }, [isActive, video.id]);
 

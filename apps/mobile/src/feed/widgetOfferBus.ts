@@ -3,6 +3,7 @@ import { cleanWord } from '@loro/core/dictionary';
 import { lockWidgetAvailable, nextPathWord } from '../platform/lockWidget';
 import { storageDriver } from '../platform/storage';
 import { track } from '../platform/analytics';
+import { cardSlotFree } from './cardPacer';
 
 /**
  * THE ONE-TIME WIDGET CARD'S DECISION (Radek, 2026-11-05: "one time card ...
@@ -51,6 +52,9 @@ export function maybeOfferWidget(): void {
       .map((w) => cleanWord(w.text).toLowerCase())
   ).size;
   if (saves < AFTER_SAVES) return;
+  // Not on top of another ask, or right after one (cardPacer.ts). Not
+  // latched, so a later save offers it again.
+  if (!cardSlotFree('widget')) return;
   // The card shows what the real widget will: the path's next word.
   const offer = nextPathWord() ?? latestSave();
   if (!offer || listeners.size === 0) return;

@@ -38,6 +38,15 @@ export function markReminderAskAfterPurchase(): void {
   for (const listener of listeners) listener(false);
 }
 
+/** Is the ask waiting? Leaves it waiting (cardPacer reads this). */
+export function isReminderAskDue(): boolean {
+  try {
+    return storageDriver.local.getItem(DUE_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
 /** Is the ask waiting? Clears it: one purchase, one chance. */
 export function takeReminderAskDue(): boolean {
   try {

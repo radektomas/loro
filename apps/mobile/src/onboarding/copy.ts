@@ -422,7 +422,7 @@ export const TASTE = {
    */
   outro: {
     title: 'That’s how Loro works.',
-    body: 'Watch real Spanish, tap what you don’t know, and fill it back in when it returns. Everything you save collects in Words, where you can practise it one word at a time.',
+    body: 'Watch real Spanish, tap what you don’t know, and fill it back in when it returns. Everything you save collects in Words, and it’s learned once you write it right 3 times.',
     /** The last button in the flow, and the fourth Spanish word it teaches by
         using it. HOOK opens on the same verb, so the intro and the handover
         rhyme. */

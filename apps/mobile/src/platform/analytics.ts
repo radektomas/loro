@@ -144,7 +144,9 @@ export type EventName =
   | 'review_ended'        // { source, size, answered, correct, reason, dayDone }
   | 'level_up'            // { tier, name, learned } — the learned-word ladder climbed
   | 'word_learned'        // { learned } — a word crossed into learned (the toast)
-  | 'practice_set'        // { right, early, stepOne } — the Words tab's three-exercise set
+  | 'practice_set'        // { right, early, stepOne } — the Words tab's three-exercise set (removed 2026-12-07; kept for old rows)
+  | 'word_card_flipped'   // { step: 0|1|2|learned|blue } — the Words flashcard turned to its meaning side
+  | 'done_city_opened'    // { stage, words } — a finished city's green sign on the road was opened
   | 'tab_opened'          // { tab } — a tab-bar tap (the launch tab is not one)
   | 'postcard_opened'     // { stage } — the arrival postcard was opened
   | 'widget_offer_shown'  // { words } — the one-time lock screen widget card (feed/WidgetOffer.tsx)

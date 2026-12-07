@@ -12,17 +12,20 @@ export function SentenceWithHit({
   words,
   isHit,
   style,
+  hitStyle,
 }: {
   words: readonly { text: string }[];
   isHit: (word: { text: string }, index: number) => boolean;
   style?: StyleProp<TextStyle>;
+  /** Replaces the mint glow, for a light surface (the word card's back). */
+  hitStyle?: StyleProp<TextStyle>;
 }) {
   return (
     <Text style={style}>
       {words.map((word, i) => (
         <Text key={i}>
           {i > 0 ? ' ' : ''}
-          <Text style={isHit(word, i) ? styles.hit : undefined}>{word.text}</Text>
+          <Text style={isHit(word, i) ? (hitStyle ?? styles.hit) : undefined}>{word.text}</Text>
         </Text>
       ))}
     </Text>
@@ -42,11 +45,14 @@ export function TranslationWithHit({
   text,
   gloss,
   style,
+  hitStyle,
 }: {
   text: string;
   /** The word's translation or gloss; null lights nothing. */
   gloss: string | null;
   style?: StyleProp<TextStyle>;
+  /** Replaces the mint glow, for a light surface (the word card's back). */
+  hitStyle?: StyleProp<TextStyle>;
 }) {
   const match = gloss ? findNeedle(text, gloss) : null;
   if (!match) return <Text style={style}>{text}</Text>;
@@ -63,7 +69,7 @@ export function TranslationWithHit({
   return (
     <Text style={style}>
       {parts.map((p, i) => (
-        <Text key={i} style={p.hit ? styles.hit : undefined}>
+        <Text key={i} style={p.hit ? (hitStyle ?? styles.hit) : undefined}>
           {p.text}
         </Text>
       ))}

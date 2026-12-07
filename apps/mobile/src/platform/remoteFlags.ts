@@ -46,13 +46,20 @@ const DEFAULT_MADRID_PASS_PERCENT = 100;
 
 export type PaywallVariant = 'madrid' | 'hard';
 /** The launch wall's shape: 'multi' = demo → value → price, three pages;
-    'single' = the one-page wall that shipped through 1.9.2. */
-export type PaywallStyle = 'multi' | 'single';
+    'single' = the one-page wall that shipped through 1.9.2; 'note' = the
+    one-page wall with a note from the Loro team where Loro's "try it for
+    free" bubble and the three benefit lines are (Radek, 2026-12-07). */
+export type PaywallStyle = 'multi' | 'single' | 'note';
+const STYLES: readonly PaywallStyle[] = ['multi', 'single', 'note'];
+const isStyle = (v: unknown): v is PaywallStyle => typeof v === 'string' && (STYLES as readonly string[]).includes(v);
 
 /** What a flags file without the field means: the one-page wall, as shipped. */
 const DEFAULT_MULTI_PAGE_PERCENT = 0;
 
-type Flags = { madridPassPercent: number; multiPagePercent: number };
+/** What a flags file without notePercent means: nobody gets the note. */
+const DEFAULT_NOTE_PERCENT = 0;
+
+type Flags = { madridPassPercent: number; multiPagePercent: number; notePercent: number };
 
 const listeners = new Set<() => void>();
 
@@ -70,10 +77,15 @@ function parseFlags(raw: unknown): Flags | null {
   const p = (raw as { madridPassPercent?: unknown }).madridPassPercent;
   if (typeof p !== 'number' || !Number.isFinite(p)) return null;
   const m = (raw as { multiPagePercent?: unknown }).multiPagePercent;
-  const clamp = (n: number) => Math.min(100, Math.max(0, Math.round(n)));
+  const n = (raw as { notePercent?: unknown }).notePercent;
+  const clamp = (x: number) => Math.min(100, Math.max(0, Math.round(x)));
+  const multiPagePercent = typeof m === 'number' && Number.isFinite(m) ? clamp(m) : DEFAULT_MULTI_PAGE_PERCENT;
   return {
     madridPassPercent: clamp(p),
-    multiPagePercent: typeof m === 'number' && Number.isFinite(m) ? clamp(m) : DEFAULT_MULTI_PAGE_PERCENT,
+    multiPagePercent,
+    // The two style arms share one bucket range, multi first: they can never
+    // add up to more than everyone.
+    notePercent: typeof n === 'number' && Number.isFinite(n) ? Math.min(clamp(n), 100 - multiPagePercent) : DEFAULT_NOTE_PERCENT,
   };
 }
 
@@ -149,17 +161,24 @@ export function getPaywallStyle(): PaywallStyle {
   try {
     if (__DEV__) {
       const pinned = mmkv.getString(DEV_STYLE_KEY);
-      if (pinned === 'multi' || pinned === 'single') return pinned;
+      if (isStyle(pinned)) return pinned;
     }
     const stored = mmkv.getString(STYLE_KEY);
-    if (stored === 'multi' || stored === 'single') return stored;
+    if (isStyle(stored)) return stored;
     const flags = readCache();
     if (!flags) return DEFAULT_MULTI_PAGE_PERCENT >= 100 ? 'multi' : 'single';
     const id = getInstallId();
     const bucket = id ? bucketOf(`style:${id}`) : 0;
-    const style: PaywallStyle = bucket < flags.multiPagePercent ? 'multi' : 'single';
+    /* One bucket, three ranges: [0, multi) 3-page, [multi, multi+note) the
+       team note (2026-12-07), the rest the one-page wall. */
+    const style: PaywallStyle =
+      bucket < flags.multiPagePercent
+        ? 'multi'
+        : bucket < flags.multiPagePercent + flags.notePercent
+          ? 'note'
+          : 'single';
     mmkv.set(STYLE_KEY, style);
-    track('paywall_style', { style, percent: flags.multiPagePercent, bucket });
+    track('paywall_style', { style, percent: flags.multiPagePercent, notePercent: flags.notePercent, bucket });
     return style;
   } catch {
     return 'single';

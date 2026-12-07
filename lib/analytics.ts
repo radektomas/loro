@@ -300,7 +300,8 @@ export type AppFeedbackRow = {
 export type AbRow = {
   installId: string;
   variant: 'hard' | 'madrid' | string | null;
-  /** The wall shape, from 1.9.3 (20261013000000): 'multi' | 'single'. */
+  /** The wall shape, from 1.9.3 (20261013000000): 'multi' | 'single', and
+      'note' (the team-note arm) from the build after 1.9.9. */
   style: 'multi' | 'single' | string | null;
   assignedAt: string;
   installedAt: string | null;

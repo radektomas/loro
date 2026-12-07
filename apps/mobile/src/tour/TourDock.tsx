@@ -34,7 +34,9 @@ export const WORDS_LINES: Record<'wordsHere' | 'wordsTrain' | 'map', TourLine & 
     // back. The beat keeps its key ('wordsTrain') so tour_step stays
     // comparable across versions.
     title: 'It comes back in your videos',
-    body: 'Get it right when it pops up as a gap and it moves along. Tap it to hear it again.',
+    // The "how am I going to learn" line (day-0 feedback, 2026-12-02), the
+    // same rule the word card and the blank's ●○○ chip show (2026-12-07).
+    body: 'Write it right 3 times in your videos and it’s learned. Watch it fill up.',
     cta: 'Next',
   },
   map: {

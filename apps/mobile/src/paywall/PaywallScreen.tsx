@@ -480,6 +480,64 @@ function ArrivedHead({ tight }: { tight: boolean }) {
 }
 
 /** Three dots over the multi-page wall: demo, value, price. */
+/** "1-week" → "a free week", "7-day" → "7 free days", for the team note. */
+function freeTrialPhrase(trial: string | null): string | null {
+  if (!trial) return null;
+  const [rawN, unit] = trial.split('-');
+  const n = Number(rawN);
+  if (!unit || !Number.isFinite(n) || n <= 0) return null;
+  return n === 1 ? `a free ${unit}` : `${n} free ${unit}s`;
+}
+
+/**
+ * A NOTE FROM THE LORO TEAM — the 'note' arm of the launch wall (Radek,
+ * 2026-12-07): where the one-page wall has Loro's "We want you to try Loro
+ * for free" and three benefit lines, this arm has a short honest note,
+ * signed by the team under the Loro logo. Only things that are true today:
+ * the feedback card and Progress → Send feedback are real, and the trial
+ * phrase is read off the store product (no trial, no trial line).
+ * A light "letter" card, like the word card's back, so it reads as a note
+ * and not as more marketing.
+ */
+function TeamNote({ trial, tight }: { trial: string | null; tight: boolean }) {
+  const free = freeTrialPhrase(trial);
+  const reduced = useReducedMotion();
+  const line = [styles.noteText, tight && styles.noteTextTight];
+  return (
+    <Animated.View
+      entering={reduced ? undefined : FadeInDown.delay(150).duration(460).easing(Easing.out(Easing.cubic))}
+      style={[styles.note, tight && styles.noteTight]}
+      accessible
+      accessibilityLabel={`A note from the Loro team. We're a small team building Loro, and subscriptions are what keep it going.${free ? ` You can start with ${free}.` : ''} We read every piece of feedback and make Loro a little better every day. We hope Loro changes the way you learn Spanish, and that you enjoy it! The Loro team.`}
+    >
+      <View style={styles.noteHead}>
+        <View style={styles.noteDot} />
+        <Text style={styles.noteKicker}>A note from the Loro team</Text>
+      </View>
+      <Text style={line}>
+        We’re a small team building Loro, and subscriptions are what keep it going.
+        {free ? (
+          <Text>
+            {' '}You can start with <Text style={styles.noteFree}>{free}</Text>.
+          </Text>
+        ) : null}
+      </Text>
+      <Text style={line}>We read every piece of feedback and make Loro a little better every day.</Text>
+      {/* The warm close (Radek, 2026-12-07: "we hope this app changes your
+          way of learning Spanish and you enjoy the app"). */}
+      <Text style={[line, styles.noteClose]}>
+        We hope Loro changes the way you learn Spanish, and that you enjoy it!
+      </Text>
+      {/* Signed like a letter: the name, then the logo as the stamp
+          (Radek: "The Loro team with the Loro logo"). */}
+      <View style={styles.noteFoot}>
+        <Text style={styles.noteSign}>— The Loro team</Text>
+        <Image source={BRAND.logo} style={[styles.noteLogo, tight && styles.noteLogoTight]} resizeMode="contain" />
+      </View>
+    </Animated.View>
+  );
+}
+
 function PageDots({ page }: { page: 1 | 2 | 3 }) {
   return (
     <View style={styles.dots} accessibilityLabel={`Page ${page} of 3`}>
@@ -545,6 +603,9 @@ export function PaywallScreen({
       to tight sizes for good (no flip-flopping), then scales to fit. The
       multi-page wall's pages have their own layout and are left alone. */
   const [multi] = useState(() => !arrived && getPaywallStyle() === 'multi');
+  /** The team-note arm (TeamNote): the one-page wall with the note in place
+      of Loro's bubble and the three benefit lines. */
+  const [note] = useState(() => !arrived && getPaywallStyle() === 'note');
   const still = arrived || !multi;
   const [viewportH, setViewportH] = useState(0);
   const [contentH, setContentH] = useState(0);
@@ -890,14 +951,16 @@ export function PaywallScreen({
         ) : (
           <>
             <Text style={styles.title}>Your plan is ready</Text>
-            <View style={styles.chips}>
+            {/* The note arm keeps the title only (Radek, 2026-12-07: "take
+                away the A1, 5 words a day bubbles"). */}
+            {!note && <View style={styles.chips}>
               <View style={[styles.chip, styles.chipAccent]}>
                 <Text style={styles.chipAccentText}>{storage.getStartLevel() ?? 'A1'}</Text>
               </View>
               <View style={styles.chip}>
                 <Text style={styles.chipText}>{planLine(getPlan())}</Text>
               </View>
-            </View>
+            </View>}
           </>
         )}
         {/* THREE COUNTED NUMBERS on the value page (Radek: "half of the page
@@ -945,7 +1008,7 @@ export function PaywallScreen({
             blank does in the app: letter by letter, then green (Radek,
             2026-09-22: "the mascot saying in a bubble 'we want you to try
             Loro for free', and the free will be like esta is now"). */}
-        {!arrived && (!multi || page === 3) && (
+        {!arrived && !note && (!multi || page === 3) && (
         <View style={[styles.hero, multi && styles.heroBig, tight && styles.heroTight]}>
           <Image
             source={BRAND.parrot}
@@ -975,7 +1038,10 @@ export function PaywallScreen({
             Pig away"): there their words and the review carry it. */}
         {/* Not on the multi wall's value page any more: two numbers and
             the review carry it (2026-10-27). */}
-        {!arrived && !multi && (
+        {/* THE NOTE ARM (2026-12-07): the team's note instead of the bubble
+            and the three lines. Everything else on the wall is the same. */}
+        {note && <TeamNote trial={trial} tight={tight} />}
+        {!arrived && !multi && !note && (
           <View style={[styles.benefits, multi && styles.benefitsBig, tight && styles.benefitsTight]}>
             <View style={styles.benefit}>
               <IconTile glyph="▶︎" tint="sky" size={multi ? 42 : 34} />
@@ -1319,6 +1385,45 @@ const styles = StyleSheet.create({
   chipText: { color: TEXT, fontSize: 13, fontWeight: '700' },
   chipAccent: { backgroundColor: 'rgba(94,230,168,0.16)', borderColor: 'rgba(94,230,168,0.4)' },
   chipAccentText: { color: ACCENT, fontSize: 13, fontWeight: '800' },
+  // ---- the team note (the 'note' arm) ----
+  note: {
+    backgroundColor: '#f4f6f2',
+    borderColor: 'rgba(94,230,168,0.55)',
+    borderRadius: 22,
+    borderWidth: 1,
+    gap: 9,
+    marginTop: 18,
+    paddingBottom: 12,
+    paddingHorizontal: 18,
+    paddingTop: 16,
+    shadowColor: '#000',
+    shadowOffset: { height: 8, width: 0 },
+    shadowOpacity: 0.25,
+    shadowRadius: 18,
+  },
+  noteTight: { gap: 6, marginTop: 12, paddingBottom: 8, paddingTop: 12 },
+  noteHead: { alignItems: 'center', flexDirection: 'row', gap: 8, marginBottom: 1 },
+  noteDot: { backgroundColor: '#1d9a63', borderRadius: 4, height: 8, width: 8 },
+  noteKicker: { color: '#1d9a63', flexShrink: 1, fontSize: 12, fontWeight: '900', letterSpacing: 0.8, textTransform: 'uppercase' },
+  noteText: { color: '#1b2a22', fontSize: 15.5, fontWeight: '600', lineHeight: 22 },
+  noteTextTight: { fontSize: 14, lineHeight: 19 },
+  /** "a free week" picked out with a highlighter, the one fact a reader scans for. */
+  noteFree: { backgroundColor: 'rgba(94,230,168,0.45)', color: '#06130d', fontWeight: '900' },
+  noteClose: { color: '#06130d', fontWeight: '800' },
+  noteFoot: {
+    alignItems: 'center',
+    borderTopColor: 'rgba(6,19,13,0.10)',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 2,
+    paddingTop: 8,
+  },
+  noteSign: { color: 'rgba(6,19,13,0.6)', fontSize: 15, fontStyle: 'italic', fontWeight: '700' },
+  /** The lockup is 660x327: 32 tall keeps its ratio at ~65 wide. */
+  noteLogo: { height: 32, width: 65 },
+  noteLogoTight: { height: 26, width: 52 },
+
   // ---- the demo and the benefits ----
   benefits: { gap: 10, marginTop: 18 },
   benefitsBig: { gap: 16, marginTop: 26 },

@@ -534,12 +534,22 @@ function AppFeedback({ rows }: { rows: AppFeedbackRow[] }) {
  * → value → price), everyone on the hard wall (Radek, 2026-10-12). Each test
  * has its own arms, its own steps and its own "born on" version.
  */
-type AbTestKey = 'style' | 'madrid';
+type AbTestKey = 'note' | 'style' | 'madrid';
 type Arm = { key: string; label: string; short: string; color: string };
 const TESTS: Record<
   AbTestKey,
   { title: string; arms: Arm[]; armOf: (r: AbRow) => string | null; since: string }
 > = {
+  note: {
+    title: 'Note from the Loro team vs 1-page wall',
+    arms: [
+      { key: 'single', label: '1-page hard wall', short: '1-page', color: DASH.blue },
+      { key: 'note', label: 'Note from the Loro team', short: 'Note', color: DASH.green },
+    ],
+    armOf: (r) => r.style,
+    // The build after 1.9.9 carries it, whichever number it ships as.
+    since: '1.9.10',
+  },
   style: {
     title: '3-page vs 1-page wall (1.9.3+)',
     arms: [
@@ -590,7 +600,7 @@ const AB_MIN_PER_ARM = 30;
  * each step as a share of that arm's installs — then every install's story.
  */
 function AbTest({ rows: every }: { rows: AbRow[] }) {
-  const [test, setTest] = useState<AbTestKey>('style');
+  const [test, setTest] = useState<AbTestKey>('note');
   const [newOnly, setNewOnly] = useState(true);
   const [showAll, setShowAll] = useState(false);
   const T = TESTS[test];

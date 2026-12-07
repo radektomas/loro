@@ -1,5 +1,6 @@
 import { dayKey } from '@loro/core/progress';
 import { storageDriver } from '../platform/storage';
+import { cardSlotFree } from '../feed/cardPacer';
 
 /**
  * "HOW'S LORO SO FAR?" — WHEN IT IS ASKED (Radek, 2026-11-18). The card is
@@ -11,9 +12,9 @@ import { storageDriver } from '../platform/storage';
  * day-done would only ever hear from the few who stayed. The ones who leave
  * are the ones worth hearing.
  *
- *   first day   after the FIRST_DAY_VIDEOS-th video reached (trial users'
- *               day-0 median was 7, so 4 catches most of them while they
- *               have seen enough to have an opinion)
+ *   first day   after the FIRST_DAY_VIDEOS-th video reached (8; it was 4
+ *               until 2026-12-07, see below), and then only when the card
+ *               pacer has a free slot (feed/cardPacer.ts)
  *   later day   after the LATER_DAY_VIDEOS-th video of that day, for anyone
  *               who left before the first-day count (it also covers
  *               installs from before this shipped: their "first day" is the
@@ -31,7 +32,10 @@ const KEYS = {
   today: 'loro.mobile.feedback.videosToday', // "YYYY-MM-DD:n"
 } as const;
 
-const FIRST_DAY_VIDEOS = 4;
+/** 8, not 4, since 2026-12-07: at 4 it landed seconds after the tour and the
+    reminder ask, and the answers were 😕 "extremely overwhelming, too many
+    tutorials all at once" and "I don't understand how I'm going to learn". */
+const FIRST_DAY_VIDEOS = 8;
 const LATER_DAY_VIDEOS = 2;
 
 export type FeedbackFrom = 'day0' | 'progress';
@@ -88,6 +92,9 @@ export function noteVideoForFeedback(videoId: string, now: number = Date.now()):
   set(KEYS.today, `${today}:${count}`);
   const due = firstDay === today ? count >= FIRST_DAY_VIDEOS : count >= LATER_DAY_VIDEOS;
   if (!due) return;
+  // No slot (another card, the tour, too soon after the last card): not
+  // latched, so the next video asks again (feed/cardPacer.ts).
+  if (!cardSlotFree('feedback')) return;
   // Latched at the raise, like the widget card: a crash or a reload between
   // here and the card must not turn one ask into two.
   set(KEYS.asked, String(now));

@@ -20,7 +20,7 @@ export const TRIP_SEEN_KEY = 'loro.mobile.tripSeen';
 const PIN_TAPPED_KEY = 'loro.mobile.tripPinTapped';
 const PATH_INTRO_KEY = 'loro.mobile.pathIntroSeen';
 import { tierForLearned } from '@loro/core/levels';
-import { learnedTotal } from '../feed/wordLearned';
+import { levelTotal } from '../feed/wordLearned';
 import {
   buildRoadmap,
   OPEN_SLOTS,
@@ -29,9 +29,16 @@ import {
   splitCities,
   TRIP,
   tripStop,
+  rowStep,
   withLevelKnown,
   type RoadmapNode,
 } from '@loro/core/roadmap';
+import { STEP_COLOR } from './learnColors';
+
+/** An open word's label colour: its step (0 white, 1 pale mint, 2 mint). */
+function stepColour(word: SavedWord): string {
+  return STEP_COLOR[rowStep(word)];
+}
 
 /**
  * THE PATH — the Words tab as a road, in the order the words were saved
@@ -109,11 +116,15 @@ function Lock() {
 
 /**
  * HOW FAR ALONG IT IS (2026-11-24): three pips, one per right answer, the
- * same "of 3" the word card says. Replaced the play mark that meant "tap to
- * train" — nothing is trained here now; the feed moves the word.
+ * same "of 3" the word card says. Since 2026-12-07 they are bigger and take
+ * the word's step colour (learnColors), the same picture the card and the
+ * feed's blank chip draw. On the white "here" coin the filled pips stay a
+ * deep green: pale mint would vanish on white.
  */
 function Pips({ word, onWhite }: { word: SavedWord; onWhite: boolean }) {
-  const have = word.state === 'lapsed' ? 0 : Math.min(Math.max(word.box, 0), KNOWN_BOX);
+  const step = rowStep(word);
+  const have = step === 'learned' ? KNOWN_BOX : step;
+  const on = step === 'learned' ? STEP_COLOR.learned : STEP_COLOR[step];
   return (
     <View style={styles.pips}>
       {Array.from({ length: KNOWN_BOX }, (_, i) => (
@@ -121,7 +132,7 @@ function Pips({ word, onWhite }: { word: SavedWord; onWhite: boolean }) {
           key={i}
           style={[
             styles.pip,
-            { backgroundColor: i < have ? (onWhite ? '#1f9e68' : MINT) : onWhite ? 'rgba(6,19,13,0.18)' : 'rgba(242,245,243,0.16)' },
+            { backgroundColor: i < have ? (onWhite ? '#1f9e68' : on) : onWhite ? 'rgba(6,19,13,0.18)' : 'rgba(242,245,243,0.16)' },
           ]}
         />
       ))}
@@ -1090,6 +1101,8 @@ function Row({
             styles.labelWord,
             status === 'locked' && styles.labelWordLocked,
             status === 'done' && (blue ? styles.labelWordBlue : styles.labelWordDone),
+            // An open word wears its step (learnColors): white, pale mint, mint.
+            status === 'open' && { color: stepColour(word) },
             { textAlign: align },
           ]}
           numberOfLines={1}
@@ -1145,6 +1158,93 @@ function Fold({
   );
 }
 
+/** How many finished cities stand above the current one before the rest fold. */
+const DONE_SHOWN = 3;
+/** How much of the last finished city's sign shows above yours when Words opens. */
+const DONE_PEEK = 70;
+
+/**
+ * A FINISHED CITY (Radek, 2026-12-07: "they are not showing at all now
+ * above, I would like them to look similar like the open ones but be green
+ * that you're finished with that, and you can click on it to see the words
+ * you learned"). The open city's sign, in green with a check, closed by
+ * default; a tap unfolds its words as the road's own rows, a second tap
+ * folds them again. Before this a finished city lived only on the map, so a
+ * new user who filled Madrid with blue words landed in Sevilla with no sign
+ * that Madrid was done.
+ */
+function DoneCity({
+  stage,
+  nodes,
+  blue,
+  width,
+  now,
+  onOpen,
+  onLongPress,
+}: {
+  stage: number;
+  nodes: RoadmapNode[];
+  blue: ReadonlySet<string>;
+  width: number;
+  now?: number;
+  onOpen: (word: SavedWord) => void;
+  onLongPress: (word: SavedWord) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const stop = tripStop(stage);
+  const info = COUNTRIES[stop.country];
+  const n = nodes.length;
+  return (
+    <View style={styles.doneCity}>
+      <Pressable
+        onPress={() => {
+          if (!open) track('done_city_opened', { stage, words: n });
+          setOpen((o) => !o);
+        }}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={`${stop.label}, done, ${n} words learned`}
+        accessibilityHint={open ? 'Hides these words' : 'Shows the words you learned here'}
+        style={({ pressed }) => [styles.sign, styles.signDone, pressed && styles.pressed]}
+      >
+        <View style={styles.signTop}>
+          {info && <Flag spec={info.flag} height={26} />}
+          <View style={styles.signName}>
+            <Text style={styles.signCity} numberOfLines={1} adjustsFontSizeToFit>
+              {stop.label}
+            </Text>
+            <Text style={styles.signCountry}>{stop.country}</Text>
+          </View>
+          <View style={[styles.foldMark, styles.foldMarkDone]}>
+            <Text style={styles.foldCheck}>✓</Text>
+          </View>
+        </View>
+        <View style={styles.signTrack}>
+          <View style={[styles.signFill, { width: '100%' }]} />
+        </View>
+        <Text style={styles.doneLine}>
+          Done · {n} {n === 1 ? 'word' : 'words'} learned
+          <Text style={styles.doneTap}>{open ? '  ▴' : '  · tap to see them ›'}</Text>
+        </Text>
+      </Pressable>
+      {open &&
+        nodes.map((node, i) => (
+          <Row
+            key={node.key}
+            node={node}
+            index={cityStart(stage) + i}
+            here={false}
+            blue={blue.has(node.key)}
+            width={width}
+            now={now}
+            onOpen={() => onOpen(node.word)}
+            onLongPress={() => (blue.has(node.key) ? onOpen : onLongPress)(node.word)}
+          />
+        ))}
+    </View>
+  );
+}
+
 export function RoadmapPath({
   words,
   onOpen,
@@ -1170,7 +1270,7 @@ export function RoadmapPath({
   words: readonly SavedWord[];
   /** Tap: the word card (2026-11-24 — it used to start the practice set). */
   onOpen: (word: SavedWord) => void;
-  /** Long press: the word card: hear it, see it explained, remove it. */
+  /** Long press: the word card (a flashcard: tap to see what it means). */
   onLongPress: (word: SavedWord) => void;
   /** Y of "You're here" inside this component, once it has laid out. */
   /** The city sign's y and, when there is one, the current word's — both inside this component. */
@@ -1267,9 +1367,6 @@ export function RoadmapPath({
   }, [reachedStage, current, stages.length, onArrive, hereWord]);
   const [showAhead, setShowAhead] = useState(false);
   const [showVisited, setShowVisited] = useState(false);
-  /** Leading stages that are fully learned — they fold into one line. */
-  const visitedRun = current;
-  const visitedWords = stages.slice(0, visitedRun).reduce((n, st) => n + st.length, 0);
   const expand = (s: number) => setOpened((prev) => new Set(prev).add(s));
   const lastFull = current + 1;
   const ahead = stages.slice(lastFull + 1);
@@ -1285,7 +1382,9 @@ export function RoadmapPath({
     // The CITY SIGN is where the tab opens (the sign and the ten words under
     // it are the view); the word's own y is passed too, for a caller that
     // asked to land on it (wordsView.requestWordFocus).
-    if (s !== undefined) onAnchor(s + 150, s + h.y + HERE_ROW_H / 2);
+    // With a finished city above, open a little higher so the bottom of its
+    // green sign ("Done · N words learned") peeks in above yours.
+    if (s !== undefined) onAnchor(s + 150 - (current > 0 ? DONE_PEEK : 0), s + h.y + HERE_ROW_H / 2);
   };
 
   const renderStage = (nodes: RoadmapNode[], s: number) => {
@@ -1466,7 +1565,8 @@ export function RoadmapPath({
   // disagree. The feed's own blank-difficulty level (storage.getLevelState)
   // shares the tier NAMES but is a different number and stays off-screen;
   // showing it here said "Nativo" beside Progress's "Se Defiende".
-  const ladder = useMemo(() => tierForLearned(learnedTotal(words)), [words]);
+  // The level counts blue words typed right too (levelTotal, 2026-12-07).
+  const ladder = useMemo(() => tierForLearned(levelTotal(words)), [words]);
   const tier = ladder.tier;
   const nextTier = ladder.next;
   const levelNumber = tier.level;
@@ -1500,6 +1600,33 @@ export function RoadmapPath({
         />
         </View>
       )}
+
+      {/* THE CITIES YOU FINISHED, above the one you are in (DoneCity). The
+          last DONE_SHOWN stand as signs; older ones fold into one line. */}
+      {current > 0 && current > DONE_SHOWN && !showVisited && (
+        <Fold
+          done
+          title={`${current - DONE_SHOWN} earlier ${current - DONE_SHOWN === 1 ? 'city' : 'cities'}`}
+          body={`${mapStages.slice(0, current - DONE_SHOWN).reduce((a, st) => a + st.length, 0)} words learned`}
+          onPress={() => setShowVisited(true)}
+        />
+      )}
+      {mapStages
+        .slice(0, current)
+        .map((nodes, s) =>
+          showVisited || s >= current - DONE_SHOWN ? (
+            <DoneCity
+              key={`done-${s}`}
+              stage={s}
+              nodes={nodes}
+              blue={trip.blue}
+              width={width}
+              now={now}
+              onOpen={onOpen}
+              onLongPress={onLongPress}
+            />
+          ) : null
+        )}
 
       {renderStage(cityNodes, current)}
       {/* THE NEXT CITY, CLOSED BUT VISIBLE (Radek, 2026-09-30: "not so closed
@@ -1870,6 +1997,11 @@ const styles = StyleSheet.create({
   noteMeaning: { color: MINT, fontSize: 13, fontWeight: '800', marginTop: 1 },
   noteFact: { color: 'rgba(242,245,243,0.65)', fontSize: 11, lineHeight: 15, marginTop: 8 },
   closedCity: { marginBottom: 14, opacity: 0.85 },
+  doneCity: { marginBottom: 4 },
+  /** Finished: the open sign's shape in green, a check where the count was. */
+  signDone: { backgroundColor: 'rgba(94,230,168,0.10)', borderColor: 'rgba(94,230,168,0.35)', borderWidth: 1 },
+  doneLine: { color: MINT, fontSize: 14, fontWeight: '800', marginTop: 8 },
+  doneTap: { color: 'rgba(94,230,168,0.65)', fontWeight: '700' },
   signClosed: { backgroundColor: 'rgba(242,245,243,0.03)', borderColor: 'rgba(242,245,243,0.1)', borderStyle: 'dashed', borderWidth: 1 },
   signCityClosed: { color: 'rgba(242,245,243,0.7)' },
   closedFlag: { opacity: 0.45 },
@@ -1982,7 +2114,7 @@ const styles = StyleSheet.create({
   },
   check: { color: '#06130d', fontSize: 24, fontWeight: '900' },
   pips: { flexDirection: 'row', gap: 5 },
-  pip: { borderRadius: 999, height: 9, width: 9 },
+  pip: { borderRadius: 999, height: 11, width: 11 },
   mascotRow: { alignItems: 'center', gap: 8, height: 150, marginVertical: 4, paddingHorizontal: 6 },
   mascot: { height: 128, width: 86 },
   mascotWaving: { height: 118, width: 105 },

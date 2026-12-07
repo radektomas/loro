@@ -380,3 +380,77 @@ export function cityArrivals(words: readonly SavedWord[]): (number | null)[] {
   }
   return out;
 }
+
+/**
+ * HOW FAR A WORD IS FROM LEARNED (Radek, 2026-12-07: make "how many times a
+ * user has to write it to learn it" noticeable, with a colour difference).
+ * One answer for the road, the word card and the feed's blank chip, so the
+ * three can never disagree:
+ *
+ *   0, 1, 2    written right that many times on its way (box, capped below
+ *              KNOWN_BOX); a missed word ('lapsed') is back at 0
+ *   'learned'  state 'known'
+ *
+ * PER WORD, NOT PER ROW. Storage keeps one row per word per video and the
+ * feed grades one row. A word with ANY known copy is learned, because the
+ * Words tab already lists it on the Learned face and keeps it off the road.
+ * Otherwise the LEAST advanced copy speaks for the word, which is the row
+ * the road draws (VocabScreen oneRowPerWord) — so a miss on any copy shows.
+ *
+ * 'known' and not progress.isLearned on purpose: a starter-deck grant is
+ * known with no answers and sits on the Learned face; the card it opens
+ * must not show it as 0 of 3. isLearned keeps the counts honest; this is
+ * only the picture.
+ */
+export type LearnStep = 0 | 1 | 2 | 'learned';
+
+export function rowStep(word: SavedWord): LearnStep {
+  if (word.state === 'known') return 'learned';
+  if (word.state === 'lapsed') return 0;
+  return Math.min(Math.max(word.box, 0), KNOWN_BOX - 1) as 0 | 1 | 2;
+}
+
+/** The word's step across all its saved copies; null when it is not saved. */
+export function learnStep(text: string, words: readonly SavedWord[]): LearnStep | null {
+  const key = normalizeAnswer(text);
+  if (!key) return null;
+  let least: 0 | 1 | 2 | null = null;
+  for (const w of words) {
+    if (normalizeAnswer(w.text) !== key) continue;
+    const step = rowStep(w);
+    if (step === 'learned') return 'learned';
+    if (least === null || step < least) least = step;
+  }
+  return least;
+}
+
+/**
+ * WHAT THE LEVEL COUNTS (Radek, 2026-12-07, "B": "keep the rule with the
+ * saved words, but let the level words be like they are and count them
+ * towards the level"). A new user typed 5 blue blanks right and the level
+ * said "0 words learned".
+ *
+ *   learned   the caller's distinct saved words on the Learned face (saved
+ *             words keep the 3-right-answers rule)
+ *   + blue    content words typed right in a blue (level) blank: one right
+ *             answer, never saved, never given pips (storage.levelKnownWords)
+ *
+ * One word counts once, whichever way it got there. Only the LEVEL (the
+ * ladder and its level-up) reads this; the Learned face and its counts stay
+ * saved words only.
+ */
+export function levelWordCount(
+  learned: readonly SavedWord[],
+  levelKnown: readonly LevelKnownWord[]
+): number {
+  const keys = new Set<string>();
+  for (const w of learned) {
+    const key = normalizeAnswer(w.text);
+    if (key) keys.add(key);
+  }
+  for (const k of levelKnown) {
+    const key = normalizeAnswer(k.text);
+    if (key) keys.add(key);
+  }
+  return keys.size;
+}
