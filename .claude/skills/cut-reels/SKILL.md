@@ -1,19 +1,24 @@
 ---
 name: cut-reels
-description: Cut Radek's raw clips into finished, TEXT-FREE Instagram reels for @radek.spanish, @radek.explains.spanish and @loro.app (his clip sped up into the first 3 s, then the Loro demo at 1.5x) and drop them into the green "REELS <account> DONE" folders on his Desktop. He adds the hook in Instagram himself and reads the hook leaderboard on getloro.app/marketing. Use when Radek says "cut the reels", "cut my videos", "new batch", or drops clips into the REELS folders on his Desktop.
+description: Cut Radek's raw clips into finished, TEXT-FREE Instagram reels (plus the hook + lines he pastes, on getloro.app/cut → Post) for @radek.spanish, @radek.explains.spanish and @loro.app (his clip sped up into the first 3 s, then the Loro demo at 1.5x) and drop them into the green "REELS <account> DONE" folders on his Desktop. He adds the hook in Instagram himself and reads the hook leaderboard on getloro.app/marketing. Use when Radek says "cut the reels", "cut my videos", "new batch", or drops clips into the REELS folders on his Desktop.
 ---
 
 # Cut reels
 
-Radek records. You cut. **No text** (Radek, 2026-11-13: views were low with our burned-in text, and "I know the
-best which hooks work"). He types the hook in Instagram himself, adds music there, and posts. You don't pick hooks,
-don't write lines, and don't plan with the scaler unless he asks for a plan.
+Radek records. You cut. **No burned-in text** (Radek, 2026-11-13: views were low with our burned-in text, and it
+never looks like Instagram's own text: Instagram Sans only exists in the app, burned text gets recompressed and goes
+soft, and Instagram's API can't add text overlays). He types the text in Instagram himself, adds music there, and
+posts.
 
-What he needs from you, and nothing more:
+**Since 2026-12-14 you also write that text for him** and put every reel on getloro.app/cut → **Post**: one card per
+reel with its first frame, Save to phone, and the hook + 3 lines with Copy buttons. On his phone he goes card by card:
+save the video, paste the hook and lines in Instagram, ✓ Posted, next card.
+
+What he needs from you:
 1. the cut videos, in one DONE folder per channel next to the inbox folders;
-2. the **hook leaderboard**: getloro.app/marketing (first tab, `#leaderboard`). It ranks the hooks read off the
-   covers of what he actually posted, so it fills in by itself once `node scripts/scale/report.mts` (sync + enrich)
-   has run. Run it at the end of every batch so the board is fresh.
+2. each reel on /cut → Post with its hook and lines (`"post"` in the job, then `publish.mts`);
+3. the **hook leaderboard** fresh: getloro.app/marketing (first tab, `#leaderboard`) ranks the hooks read off the
+   covers of what he actually posted. Run `node scripts/scale/report.mts` (sync + enrich) at the end of every batch.
 
 Run everything from the loro checkout that has `scripts/cut/` (`~/loro-cut`). Python: `~/.venvs/reels/bin/python`
 (Pillow). If it is missing: `python3 -m venv ~/.venvs/reels && ~/.venvs/reels/bin/pip install pillow`.
@@ -55,33 +60,48 @@ Same timing as the text reels, so his hook fits the first 3 s and the demo shows
    phone) with `me_from` / `me_to`.
 4. **Archive the sources FIRST**: move them into `<inbox>/cut/<date>/me|demo/`, so the inbox is empty for the next
    batch and a recut finds them.
-5. **Write one job per reel** in `<inbox>/cut/<YYYY-MM-DD>/NN.json`, absolute paths, NO `hook` and NO `lines`:
+5. **Write one job per reel** in `<inbox>/cut/<YYYY-MM-DD>/NN.json`, absolute paths, NO `hook` and NO `lines`
+   (those would burn text in), but WITH `post`, the text he pastes in Instagram:
    ```json
    {"account": "radek.spanish", "batch": "2026-11-13", "slot": 1,
     "me": "/Users/macbook/Desktop/REELS radek.spanish/cut/2026-11-13/me/IMG_1.MOV",
     "demo": "/Users/macbook/Desktop/REELS radek.spanish/cut/2026-11-13/demo/IMG_2.MOV",
     "demo_from": 1.2,
-    "out": "/Users/macbook/Desktop/REELS radek.spanish DONE/2026-11-13 01.mp4"}
+    "out": "/Users/macbook/Desktop/REELS radek.spanish DONE/2026-11-13 01.mp4",
+    "post": {"hook": "How did you get fluent in Spanish SO FAST",
+             "lines": ["Ummm by literally scrolling Spanish reels", "and writing the words i hear",
+                       "and you can tap any word to see the translation"]}}
    ```
    Optional: `"beat"` (his clip's seconds, 3), `"demo_len"` (demo seconds, 9), `me_from`/`me_to`, `demo_speed`.
    `demo_drop` is ignored without text. If a name is taken in DONE (a second batch the same day), keep counting up.
+   **Picking the text** (see Hooks below): hook from `scripts/cut/hooks.json`, lines from its `lines` sets.
 6. **Render**: `~/.venvs/reels/bin/python scripts/cut/render.py <job.json> …` (≈20 s each). The poster and meta land
    next to the job, so the DONE folder stays videos only.
 7. **Check every reel yourself**: `ffmpeg -v error -y -i <out> -vf "fps=2,scale=200:-2,tile=8x3" -frames:v 1 /tmp/s.png`.
    Fail and fix it if the demo shows nothing happening for long stretches, the first 3 s are junk, colours look
    grey/washed (HDR source), or the reel isn't 12 s.
-8. **Refresh the leaderboard**: `node scripts/scale/report.mts` (reads new covers of what he posted).
-9. **Tell Radek** in a few lines: how many reels are in which DONE folder, any leftover clips, anything odd
-   (an HLG clip, a dark demo).
+8. **Put them on /cut → Post**: `node scripts/cut/publish.mts <job.json> …` (uploads the video + first frame and
+   stores the post text; a recut of the same account/batch/slot becomes version + 1).
+9. **Refresh the leaderboard**: `node scripts/scale/report.mts` (reads new covers of what he posted).
+10. **Tell Radek** in a few lines: how many reels are in which DONE folder and that they're on /cut → Post, any
+   leftover clips, anything odd (an HLG clip, a dark demo).
 
-Do NOT publish to getloro.app/cut any more (`publish.mts` is only for the old text reels).
 
-## Hooks
+## Hooks and lines
 
-He picks them. The leaderboard (`components/admin/scale/Leaderboard.tsx`) ranks hook families by median views vs
-that channel's usual reel at the time: "Proven" = 3+ reels, then "Tried once or twice". If the cover reader garbles a
-hook ("5000 FAST" for "SO FAST"), he fixes it on the Reels tab and that edit is kept. If he asks which hook to use,
-answer from `node scripts/scale/report.mts --no-enrich`, winners in their proven wording.
+Pick them yourself for every reel; he can still change them while pasting.
+- **Hook:** first the PROVEN hooks (`"proven"` in `scripts/cut/hooks.json`; re-check with
+  `node scripts/scale/report.mts --no-enrich`, winners in their exact winning wording, never reworded: reworded
+  "variants" flopped at 0.2x on 2026-11-12). Rotate so one account never gets the same hook twice in a row
+  (`node scripts/cut/hooks.mts <account>` shows how often each was used). Then the rest of the bank, least-used first.
+  Never a `banned` hook. Question hooks in straight double quotes are fine as he wrote them; keep his casual style.
+- **Lines:** `lines` in hooks.json, picked by what the demo shows (`reels` feed or `peppa`) and the hook kind
+  (`question` → "Ummm by literally…", `statement` → "I learn by literally…"; @loro.app uses its `loro.app` set,
+  "you"). Rotate the variants inside each slot. If the demo shows something else (no word tap), write line 3 about
+  what's on screen instead.
+- The leaderboard (`components/admin/scale/Leaderboard.tsx`) ranks hook families by median views vs that channel's
+  usual reel at the time: "Proven" = 3+ reels, then "Tried once or twice". If the cover reader garbles a hook
+  ("5000 FAST" for "SO FAST"), he fixes it on the Reels tab and that edit is kept.
 
 ## Old text reels (before 2026-11-13)
 

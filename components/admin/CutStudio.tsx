@@ -11,6 +11,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SaveToPhone } from './SaveToPhone';
+import { CutPost } from './CutPost';
 import { DASH } from '@/components/admin/RadekDashboard';
 import { ReelFrame } from '@/components/admin/ReelFrame';
 import { ACCOUNTS, fmtTime, hookKey, workerView, type CutWorker, type CutReel, type CutStatus, type HookStat } from '@/lib/cutReels';
@@ -29,7 +30,8 @@ const btn = (active = false) => ({
 });
 
 export function CutStudio({ data, api, reload }: { data: CutData; api: Api; reload: () => Promise<void> }) {
-  const [tab, setTab] = useState<'reels' | 'hooks'>('reels');
+  // Post first: since 2026-12-14 the reels are text-free and Radek pastes the text in Instagram from there
+  const [tab, setTab] = useState<'post' | 'reels' | 'hooks'>('post');
   const [account, setAccount] = useState<string>('all');
   const [status, setStatus] = useState<CutStatus | 'all'>('review');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -67,9 +69,9 @@ export function CutStudio({ data, api, reload }: { data: CutData; api: Api; relo
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center gap-2">
-        {(['reels', 'hooks'] as const).map((t) => (
+        {(['post', 'reels', 'hooks'] as const).map((t) => (
           <button key={t} onClick={() => setTab(t)} className="rounded-lg px-4 py-2 text-sm font-semibold" style={btn(tab === t)}>
-            {t === 'reels' ? 'Reels' : 'Hooks'}
+            {t === 'post' ? 'Post' : t === 'reels' ? 'Reels' : 'Hooks'}
           </button>
         ))}
         <span className="mx-1 h-6 w-px" style={{ background: DASH.line }} />
@@ -82,7 +84,9 @@ export function CutStudio({ data, api, reload }: { data: CutData; api: Api; relo
 
       <WorkerBanner live={live} waiting={waiting} />
 
-      {tab === 'hooks' ? (
+      {tab === 'post' ? (
+        <CutPost reels={data.reels.filter((r) => account === 'all' || r.account === account)} api={api} reload={reload} />
+      ) : tab === 'hooks' ? (
         <HooksTable hooks={data.hooks} reels={data.reels.filter((r) => account === 'all' || r.account === account)} />
       ) : (
         <>

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hookKey, hookStats, shortcodeOf, fmtTime, workerView } from '../../../lib/cutReels.ts';
+import { hookKey, hookStats, shortcodeOf, fmtTime, workerView, postTextOf } from '../../../lib/cutReels.ts';
 
 test('hookKey ignores emoji, case and punctuation', () => {
   assert.equal(hookKey('How did you learn Spanish SO FAST? 😭'), hookKey('how did you learn spanish so fast??'));
@@ -66,4 +66,15 @@ test('hookStats uses each reel\'s own multiple when the route has one (the same 
   ]);
   assert.equal(s.find((h) => h.hook === 'A')!.avgMultiple, 2);
   assert.equal(s.find((h) => h.hook === 'B')!.avgMultiple, 0.5);
+});
+
+test('postTextOf reads the paste-in-Instagram text from a job, or null', () => {
+  assert.deepEqual(postTextOf({ post: { hook: 'How did you learn Spanish SO FAST?', lines: ['ummm by scrolling', '', 3, 'and tapping words'] } }), {
+    hook: 'How did you learn Spanish SO FAST?',
+    lines: ['ummm by scrolling', 'and tapping words'],
+  });
+  assert.deepEqual(postTextOf({ post: { hook: 'Just a hook' } }), { hook: 'Just a hook', lines: [] });
+  assert.equal(postTextOf({ post: { hook: '  ' } }), null);
+  assert.equal(postTextOf({ hook: 'burned-in text reel' }), null);
+  assert.equal(postTextOf(null), null);
 });

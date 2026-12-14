@@ -4,6 +4,7 @@ import { getServiceRole } from '../_lib/serviceRole';
 import {
   CUT_BUCKET,
   hookStats,
+  postTextOf,
   shortcodeOf,
   type CutReel,
   type CutStatus,
@@ -131,6 +132,7 @@ export async function GET(req: Request) {
             doneVersion: n.done_version == null ? null : Number(n.done_version),
             reply: (n.reply as string) ?? null,
           })),
+        post: postTextOf(r.job),
       };
     });
 

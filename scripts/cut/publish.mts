@@ -12,6 +12,9 @@
  *   "slot":    1,
  *   optional "replies": { "<note id>": "what I changed" }   — closes those notes
  *   optional "plan_item_id": "<uuid>"   — the scaler plan item this reel was cut from
+ *   "post": {"hook": "…", "lines": ["…", "…", "…"]}   — REQUIRED for a text-free
+ *       reel (no "hook"/"lines"): the text Radek copies into Instagram from the
+ *       Post tab on /cut. Its poster + meta sit next to the job (render.py).
  *
  * First publish of (account, batch, slot) creates the reel at version 1. A
  * later publish is a recut: version + 1, status back to "review" (unless the
@@ -25,7 +28,7 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { getAdminClient } from '../lib/supabaseAdmin.mts';
-import { CUT_BUCKET, ACCOUNTS, type Account } from '../../lib/cutReels.ts';
+import { CUT_BUCKET, ACCOUNTS, postTextOf, type Account } from '../../lib/cutReels.ts';
 
 const s = getAdminClient();
 
@@ -49,8 +52,14 @@ async function publish(jobPath: string) {
   if (!ACCOUNTS.includes(account)) throw new Error(`${jobPath}: account must be one of ${ACCOUNTS.join(', ')}`);
   if (!job.batch || !job.slot) throw new Error(`${jobPath}: needs "batch" and "slot"`);
   const out = abs(job.out);
-  for (const f of [out, `${out}.jpg`, `${out}.json`]) if (!existsSync(f)) throw new Error(`missing ${f} — render it first`);
-  const meta = JSON.parse(readFileSync(`${out}.json`, 'utf8'));
+  // a text-free cut keeps its poster + meta next to the job, not in the DONE folder (render.py)
+  const plain = !job.hook && !(job.lines ?? []).length;
+  const side = plain ? path.join(base, path.basename(out)) : out;
+  for (const f of [out, `${side}.jpg`, `${side}.json`]) if (!existsSync(f)) throw new Error(`missing ${f} — render it first`);
+  const meta = JSON.parse(readFileSync(`${side}.json`, 'utf8'));
+  // the text Radek pastes in Instagram (getloro.app/cut → Post); a text-free reel needs it
+  const post = postTextOf(job);
+  if (plain && !post) throw new Error(`${jobPath}: a text-free reel needs "post": {"hook": "…", "lines": ["…"]}`);
 
   const { data: prev, error: e1 } = await s
     .from('loro_cut_reels')
@@ -64,7 +73,7 @@ async function publish(jobPath: string) {
 
   const stem = `${account}/${job.batch}/${String(job.slot).padStart(2, '0')}-v${version}`;
   await upload(`${stem}.mp4`, out, 'video/mp4');
-  await upload(`${stem}.jpg`, `${out}.jpg`, 'image/jpeg');
+  await upload(`${stem}.jpg`, `${side}.jpg`, 'image/jpeg');
 
   // the job is stored with absolute source paths so a recut works from any checkout
   const storedJob = { ...job, me: abs(job.me), demo: abs(job.demo), out };
@@ -74,8 +83,9 @@ async function publish(jobPath: string) {
     batch: job.batch,
     slot: job.slot,
     version,
-    hook: meta.hook,
-    lines: meta.lines,
+    // a text-free reel is ranked by the hook he'll paste over it
+    hook: meta.hook || post?.hook || '',
+    lines: meta.lines ?? [],
     duration_s: meta.duration,
     video_path: `${stem}.mp4`,
     poster_path: `${stem}.jpg`,

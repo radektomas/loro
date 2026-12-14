@@ -31,6 +31,21 @@ export type CutNote = {
   reply: string | null;
 };
 
+/**
+ * The text Radek types in Instagram himself for a text-free reel (2026-12-14):
+ * the /cut Post tab shows it with Copy buttons next to the video. Lives in the
+ * reel's job (job.post), so it needs no column of its own.
+ */
+export type PostText = { hook: string; lines: string[] };
+
+/** job.post from a stored render job, or null when it isn't a well-formed one. */
+export function postTextOf(job: unknown): PostText | null {
+  const p = (job as { post?: unknown } | null)?.post as { hook?: unknown; lines?: unknown } | undefined;
+  if (!p || typeof p.hook !== 'string' || !p.hook.trim()) return null;
+  const lines = Array.isArray(p.lines) ? p.lines.filter((l): l is string => typeof l === 'string' && l.trim() !== '') : [];
+  return { hook: p.hook, lines };
+}
+
 export type CutReel = {
   id: string;
   account: Account;
@@ -56,6 +71,8 @@ export type CutReel = {
   postedAt: string | null;
   createdAt: string;
   notes: CutNote[];
+  /** Text to paste in Instagram for a text-free reel; null for the old burned-in text reels. */
+  post: PostText | null;
 };
 
 /** Written by scripts/cut/wait-notes.mts: a heartbeat while a chat waits, "working" while one recuts. */

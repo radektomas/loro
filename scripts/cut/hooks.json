@@ -1,6 +1,26 @@
 {
-  "_": "Radek's hook bank (2026-11-10). The cut skill picks from here, least-used per account first; getloro.app/cut → Hooks ranks them once reels are posted. kind: 'question' = a viewer asking him (line 1 answers it: 'ummm by…'), 'statement' = his own reaction (line 1 explains: 'I learn by literally…'). Typos from the original list fixed; the emoji is chosen per reel.",
+  "_": "Radek's hook bank (2026-11-10, refreshed 2026-12-14). The cut skill picks the hook + lines for each text-free reel and publishes them to getloro.app/cut → Post, where Radek copies them into Instagram. PROVEN hooks (from scripts/scale/report.mts, used in their exact winning wording) go first, rotated so an account never gets the same hook twice in a row; then the rest, least-used per account first. kind: 'question' = a viewer asking him (line 1 answers it: 'Ummm by…'), 'statement' = his own reaction (line 1 explains: 'I learn by literally…'). Typos from his lists fixed, casual style kept (lowercase, no apostrophes).",
   "hooks": [
+    {
+      "text": "Been learning Spanish for 3+ years and I just found out about this??!",
+      "kind": "statement",
+      "proven": "4.0x, n=3 (2026-12-14)"
+    },
+    {
+      "text": "Youre still trying to learn Spanish with Duolingo??",
+      "kind": "question",
+      "proven": "1.7x, n=7"
+    },
+    {
+      "text": "How did you get fluent in Spanish SO FAST",
+      "kind": "question",
+      "proven": "1.6x, n=4"
+    },
+    {
+      "text": "How did you learn 300 Spanish words in JUST 2 weeks??",
+      "kind": "question",
+      "proven": "1.5x, n=3"
+    },
     {
       "text": "3 years of studying Spanish and i just find this now…. like wtf",
       "kind": "statement"
@@ -75,5 +95,84 @@
       "text": "Struggling to learn Spanish?? this app makes it easy",
       "why": "Radek's note on @loro.app 2026-11-11 #3: \"never use this hook again\""
     }
-  ]
+  ],
+  "lines": {
+    "_": "Three lines per reel, picked by what the demo shows (reels feed or Peppa Pig) and the hook kind. Each slot lists variants: rotate them. @loro.app speaks as 'you'.",
+    "reels": {
+      "question": [
+        [
+          "Ummm by literally scrolling Spanish reels"
+        ],
+        [
+          "and writing the words i hear",
+          "the app makes me write the words i hear"
+        ],
+        [
+          "and tapping the words to see the translation",
+          "and you can tap any word to see the translation"
+        ]
+      ],
+      "statement": [
+        [
+          "I learn by literally scrolling Spanish reels"
+        ],
+        [
+          "and writing the words i hear",
+          "the app makes me write the words i hear"
+        ],
+        [
+          "and tapping the words to see the translation",
+          "and you can tap any word to see the translation"
+        ]
+      ],
+      "loro.app": [
+        [
+          "You learn by literally scrolling Spanish reels"
+        ],
+        [
+          "the app makes you write the words you hear"
+        ],
+        [
+          "and you can tap any word to see the translation"
+        ]
+      ]
+    },
+    "peppa": {
+      "question": [
+        [
+          "Ummm by literally watching Peppa Pig in Spanish"
+        ],
+        [
+          "and writing the words i hear",
+          "the app makes you write the words you hear"
+        ],
+        [
+          "and you can tap any word to see the translation"
+        ]
+      ],
+      "statement": [
+        [
+          "I learn by literally watching Peppa Pig in Spanish"
+        ],
+        [
+          "and writing the words i hear",
+          "the app makes me write the words i hear"
+        ],
+        [
+          "and you can tap any word to see the translation"
+        ]
+      ],
+      "loro.app": [
+        [
+          "You learn by literally watching Peppa Pig in Spanish"
+        ],
+        [
+          "the app makes you write the words you hear"
+        ],
+        [
+          "and you can tap any word to see the translation"
+        ]
+      ]
+    }
+  }
 }
