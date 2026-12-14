@@ -137,13 +137,12 @@ export function parseAlert(email: { text?: string | null; html?: string | null }
 }
 
 /**
- * Where a reply may name Loro. Everywhere else the reply is help only: it
- * still builds the account's standing, and an app plug in a general sub
- * (r/mexicocity, r/digitalnomad…) reads as spam. r/languagelearning keeps app
- * talk to its own threads, so it is help only too. Check a sub's rules in its
- * sidebar before adding it here.
+ * Where a reply may NOT name Loro. Radek (2026-12-14): mention Loro whenever
+ * someone asks how to learn Spanish, in any sub. The one exception is
+ * r/languagelearning, which keeps app talk to its own threads. Add a sub here
+ * when its rules ban self-promotion or a reply gets removed.
  */
-export const MENTION_OK = new Set(['learnspanish', 'spanish', 'duolingospanish', 'learningspanish', 'spanishlearning']);
+export const NO_MENTION = new Set(['languagelearning']);
 
 const LORO_FACTS = `Loro is an iPhone app (App Store name: "Loro - Learn by Listening"). It is a scrolling feed of short REAL Spanish video clips: street interviews, reels, celebrity interviews, cartoons like Peppa Pig, telenovela scenes. Every clip has word-by-word Spanish subtitles with the English line under it; you tap any word to see what it means and save it. Some words are blanked out and you type what you hear. Saved words come back in later videos. Free to try, then a subscription. iPhone only. Claim nothing beyond this (no AI tutor, no Android, no web app, no "free forever").`;
 
@@ -162,7 +161,7 @@ Return:
   6-8: they are learning Spanish and stuck on something where advice about listening, vocabulary or learning from real content genuinely helps.
   0-5: anything else: not about learning Spanish, native speakers chatting, teachers or apps promoting themselves, venting with no question, jokes, a thread in another language community, or anywhere a reply from an app maker would be unwelcome. Be strict: most matches score below 6.
 - why: max 15 words on why it fits or not.
-- mention: true ONLY if the person asks for apps, tools, resources, shows or ways to practise listening AND mentionAllowed is true. Otherwise false, and the draft must not name Loro or hint at an app at all.
+- mention: true when mentionAllowed is true AND the thread is about learning Spanish (how to learn it, how to understand it, how to practise, which apps/shows/resources to use). Otherwise false, and the draft must not name Loro or hint at an app at all.
 - draft: the reply (empty string if fit < 6).
 
 Rules for the draft:
@@ -204,7 +203,7 @@ export function scrubDashes(s: string): string {
 }
 
 export async function draftReply(m: Match, apiKey: string, fetchImpl: typeof fetch = fetch): Promise<Draft> {
-  const mentionAllowed = MENTION_OK.has(m.subreddit);
+  const mentionAllowed = !NO_MENTION.has(m.subreddit);
   const user = JSON.stringify({ subreddit: `r/${m.subreddit}`, kind: m.kind, url: m.url, keyword: m.keyword, title: m.title ?? null, mentionAllowed, emailText: m.context });
   const res = await fetchImpl('https://api.openai.com/v1/chat/completions', {
     method: 'POST',

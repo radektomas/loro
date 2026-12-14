@@ -66,13 +66,13 @@ const fakeOpenAI = (out: object) =>
 const match = { id: '1aaaaa', url: 'https://www.reddit.com/r/x/comments/1aaaaa/t/', kind: 'post' as const, context: '', keyword: null };
 
 test('draftReply never lets Loro into a sub where mentions are off', async () => {
-  const d = await draftReply({ ...match, subreddit: 'mexicocity' }, 'k', fakeOpenAI({ title: 't', snippet: 's', fit: 8, why: 'w', mention: true, draft: 'try Loro' }));
+  const d = await draftReply({ ...match, subreddit: 'languagelearning' }, 'k', fakeOpenAI({ title: 't', snippet: 's', fit: 8, why: 'w', mention: true, draft: 'try Loro' }));
   assert.equal(d.mention, false);
   assert.equal(d.draft, '');
 });
 
-test('draftReply keeps an allowed mention and clamps fit', async () => {
-  const d = await draftReply({ ...match, subreddit: 'learnspanish' }, 'k', fakeOpenAI({ title: 't', snippet: 's', fit: 14, why: 'w', mention: true, draft: 'rewatch it — full disclosure, I made Loro' }));
+test('draftReply keeps a mention in any other sub and clamps fit', async () => {
+  const d = await draftReply({ ...match, subreddit: 'whatshouldido' }, 'k', fakeOpenAI({ title: 't', snippet: 's', fit: 14, why: 'w', mention: true, draft: 'rewatch it — full disclosure, I made Loro' }));
   assert.equal(d.mention, true);
   assert.equal(d.fit, 10);
   assert.equal(d.draft, 'rewatch it, full disclosure, I made Loro');
