@@ -70,11 +70,13 @@ Same timing as the text reels, so his hook fits the first 3 s and the demo shows
     "out": "/Users/macbook/Desktop/REELS radek.spanish DONE/2026-11-13 01.mp4",
     "post": {"hook": "How did you get fluent in Spanish SO FAST",
              "lines": ["Ummm by literally scrolling Spanish reels", "and writing the words i hear",
-                       "and you can tap any word to see the translation"]}}
+                       "and you can tap any word to see the translation"],
+             "caption": "<the caption from hooks.json, word for word>"}}
    ```
    Optional: `"beat"` (his clip's seconds, 3), `"demo_len"` (demo seconds, 9), `me_from`/`me_to`, `demo_speed`.
    `demo_drop` is ignored without text. If a name is taken in DONE (a second batch the same day), keep counting up.
-   **Picking the text** (see Hooks below): hook from `scripts/cut/hooks.json`, lines from its `lines` sets.
+   **Picking the text** (see Hooks below): hook from `scripts/cut/hooks.json`, lines from its `lines` sets, and
+   EVERY reel gets `caption` = `caption.text` in hooks.json (Radek 2026-12-14: the same caption on every video).
 6. **Render**: `~/.venvs/reels/bin/python scripts/cut/render.py <job.json> …` (≈20 s each). The poster and meta land
    next to the job, so the DONE folder stays videos only.
 7. **Check every reel yourself**: `ffmpeg -v error -y -i <out> -vf "fps=2,scale=200:-2,tile=8x3" -frames:v 1 /tmp/s.png`.

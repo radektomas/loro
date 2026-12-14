@@ -34,16 +34,18 @@ export type CutNote = {
 /**
  * The text Radek types in Instagram himself for a text-free reel (2026-12-14):
  * the /cut Post tab shows it with Copy buttons next to the video. Lives in the
- * reel's job (job.post), so it needs no column of its own.
+ * reel's job (job.post), so it needs no column of its own. caption = the post's
+ * caption (the comment-keyword CTA + hashtags), copied the same way.
  */
-export type PostText = { hook: string; lines: string[] };
+export type PostText = { hook: string; lines: string[]; caption: string | null };
 
 /** job.post from a stored render job, or null when it isn't a well-formed one. */
 export function postTextOf(job: unknown): PostText | null {
-  const p = (job as { post?: unknown } | null)?.post as { hook?: unknown; lines?: unknown } | undefined;
+  const p = (job as { post?: unknown } | null)?.post as { hook?: unknown; lines?: unknown; caption?: unknown } | undefined;
   if (!p || typeof p.hook !== 'string' || !p.hook.trim()) return null;
   const lines = Array.isArray(p.lines) ? p.lines.filter((l): l is string => typeof l === 'string' && l.trim() !== '') : [];
-  return { hook: p.hook, lines };
+  const caption = typeof p.caption === 'string' && p.caption.trim() ? p.caption : null;
+  return { hook: p.hook, lines, caption };
 }
 
 export type CutReel = {

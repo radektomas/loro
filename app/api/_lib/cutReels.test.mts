@@ -72,8 +72,14 @@ test('postTextOf reads the paste-in-Instagram text from a job, or null', () => {
   assert.deepEqual(postTextOf({ post: { hook: 'How did you learn Spanish SO FAST?', lines: ['ummm by scrolling', '', 3, 'and tapping words'] } }), {
     hook: 'How did you learn Spanish SO FAST?',
     lines: ['ummm by scrolling', 'and tapping words'],
+    caption: null,
   });
-  assert.deepEqual(postTextOf({ post: { hook: 'Just a hook' } }), { hook: 'Just a hook', lines: [] });
+  assert.deepEqual(postTextOf({ post: { hook: 'Just a hook', caption: 'Comment "SPANISH" 📲\n\n#learnspanish' } }), {
+    hook: 'Just a hook',
+    lines: [],
+    caption: 'Comment "SPANISH" 📲\n\n#learnspanish',
+  });
+  assert.equal(postTextOf({ post: { hook: 'h', caption: '  ' } })?.caption, null);
   assert.equal(postTextOf({ post: { hook: '  ' } }), null);
   assert.equal(postTextOf({ hook: 'burned-in text reel' }), null);
   assert.equal(postTextOf(null), null);

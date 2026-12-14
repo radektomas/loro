@@ -50,7 +50,7 @@ export function CutPost({ reels, api, reload }: { reels: CutReel[]; api: Api; re
     <div className="grid min-w-0 grid-cols-1 gap-4">
       <p className="text-sm" style={{ color: DASH.muted }}>
         {toPost.length === 0 ? 'All posted. ' : `${toPost.length} to post. `}
-        Save the video, paste the hook and the lines in Instagram, then tap ✓ Posted.
+        Save the video, paste the hook, the lines and the caption in Instagram, then tap ✓ Posted.
       </p>
       {toPost.map((r, i) => (
         <PostCard key={r.id + ':' + r.version} reel={r} current={i === 0} api={api} reload={reload} />
@@ -125,6 +125,7 @@ function PostCard({ reel, current, api, reload }: { reel: CutReel; current: bool
         {post.lines.map((l, i) => (
           <CopyRow key={i} label={`Line ${i + 1}`} text={l} />
         ))}
+        {post.caption && <CopyRow label="Caption" text={post.caption} />}
         <div className="mt-1 flex flex-wrap items-center gap-2">
           {isPosted ? (
             <button
