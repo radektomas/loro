@@ -1,0 +1,201 @@
+/**
+ * Reddit radar: read an F5Bot alert email, and draft Radek's reply to each
+ * thread in it. Server-only (the drafting needs OPENAI_API_KEY).
+ *
+ * The email format is not ours, so the parser leans on the one thing that is
+ * stable: Reddit thread URLs. Every reddit.com/r/<sub>/comments/<id>/… link in
+ * the email (also when wrapped in a redirect) is one match; the text around it
+ * goes to the model, which pulls out the title and the person's words.
+ */
+
+export type Match = {
+  /** post id, or <post id>_<comment id> */
+  id: string;
+  url: string;
+  subreddit: string;
+  kind: 'post' | 'comment';
+  /** email text around the link: the title and snippet are in here somewhere */
+  context: string;
+  keyword: string | null;
+};
+
+const THREAD = /reddit\.com\/r\/([A-Za-z0-9_]{2,32})\/comments\/([a-z0-9]{4,12})(?:\/([^/?#\s"'<>)\]]*)(?:\/([a-z0-9]{4,12}))?)?/i;
+const ANY_URL = /https?:\/\/[^\s"'<>)\]]+/gi;
+
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" };
+function decodeEntities(s: string): string {
+  return s
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+    .replace(/&([a-z]+|#39);/gi, (m, n) => ENTITIES[n.toLowerCase()] ?? m);
+}
+
+/** HTML to plain text, keeping every link's target inline so text and links stay in order. */
+export function htmlToText(html: string): string {
+  return decodeEntities(
+    html
+      .replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ')
+      .replace(/<a\b[^>]*?href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_, href, inner) => ` ${inner} ${href} `)
+      .replace(/<(br|\/p|\/div|\/li|\/tr|\/h\d)\b[^>]*>/gi, '\n')
+      .replace(/<[^>]+>/g, ' ')
+  )
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\s*\n\s*/g, '\n')
+    .trim();
+}
+
+/** The Reddit thread a URL points at, also through redirect wrappers (?u=https%3A%2F%2Freddit…). */
+export function threadOf(url: string): Omit<Match, 'context' | 'keyword'> | null {
+  let s = url;
+  for (let i = 0; i < 3; i++) {
+    const m = THREAD.exec(s);
+    if (m) {
+      const [, sub, postId, slug, commentId] = m;
+      const subreddit = sub.toLowerCase();
+      const post = postId.toLowerCase();
+      const base = `https://www.reddit.com/r/${sub}/comments/${post}/${slug ? slug + '/' : ''}`;
+      return commentId
+        ? { id: `${post}_${commentId.toLowerCase()}`, url: `${base}${commentId.toLowerCase()}/`, subreddit, kind: 'comment' }
+        : { id: post, url: base, subreddit, kind: 'post' };
+    }
+    try {
+      const next = decodeURIComponent(s);
+      if (next === s) break;
+      s = next;
+    } catch {
+      break;
+    }
+  }
+  return null;
+}
+
+/** The keyword F5Bot says it matched, if the text names one ("Keyword: spanish listening"). */
+function keywordIn(text: string): string | null {
+  const m = /keyword[s]?\s*[:\-]\s*["“']?([^"”'\n]{2,60})/i.exec(text);
+  return m ? m[1].trim() : null;
+}
+
+/**
+ * Every distinct Reddit thread in one alert email. The context for a match is
+ * the text from the previous link to the next one, so whichever side of its
+ * link F5Bot puts the title, it is inside.
+ */
+export function parseAlert(email: { text?: string | null; html?: string | null }): Match[] {
+  const text = email.html ? htmlToText(email.html) : (email.text ?? '');
+  const hits: { at: number; end: number; t: Omit<Match, 'context' | 'keyword'> }[] = [];
+  for (const m of text.matchAll(ANY_URL)) {
+    const t = threadOf(m[0]);
+    if (t) hits.push({ at: m.index!, end: m.index! + m[0].length, t });
+  }
+  // the same thread is often linked twice (title + "view"); keep the spans of the first
+  const out: Match[] = [];
+  const seen = new Set<string>();
+  let lastKeyword = keywordIn(text.slice(0, hits[0]?.at ?? text.length));
+  for (let i = 0; i < hits.length; i++) {
+    const h = hits[i];
+    const before = text.slice(i > 0 ? hits[i - 1].end : 0, h.at);
+    const after = text.slice(h.end, i + 1 < hits.length ? hits[i + 1].at : text.length);
+    lastKeyword = keywordIn(before) ?? lastKeyword;
+    if (seen.has(h.t.id)) continue;
+    seen.add(h.t.id);
+    // the title sits right next to its link; anything further up belongs to the previous match
+    const near = before.replace(ANY_URL, '').split('\n').slice(-2).join('\n').slice(-400);
+    const context = `${near}\n[LINK]\n${after.slice(0, 900)}`.replace(ANY_URL, '').replace(/\n{3,}/g, '\n\n').trim();
+    out.push({ ...h.t, context, keyword: lastKeyword });
+  }
+  return out;
+}
+
+/**
+ * Where a reply may name Loro. Everywhere else the reply is help only: it
+ * still builds the account's standing, and an app plug in a general sub
+ * (r/mexicocity, r/digitalnomad…) reads as spam. r/languagelearning keeps app
+ * talk to its own threads, so it is help only too. Check a sub's rules in its
+ * sidebar before adding it here.
+ */
+export const MENTION_OK = new Set(['learnspanish', 'spanish', 'duolingospanish', 'learningspanish', 'spanishlearning']);
+
+const LORO_FACTS = `Loro is an iPhone app (App Store name: "Loro - Learn by Listening"). It is a scrolling feed of short REAL Spanish video clips: street interviews, reels, celebrity interviews, cartoons like Peppa Pig, telenovela scenes. Every clip has word-by-word Spanish subtitles with the English line under it; you tap any word to see what it means and save it. Some words are blanked out and you type what you hear. Saved words come back in later videos. Free to try, then a subscription. iPhone only. Claim nothing beyond this (no AI tutor, no Android, no web app, no "free forever").`;
+
+export function systemPrompt(): string {
+  return `You help Radek find Reddit threads where he can genuinely help someone learning Spanish, and you draft his reply. Radek is a real person and a Spanish learner himself who learns from real Spanish videos, and he built Loro, an app for exactly that. He reads every thread and posts every reply by hand from his own account, so each reply must read like him: someone who has been there, not a brand.
+
+${LORO_FACTS}
+
+You get the text of an alert email around one Reddit link (marked [LINK]). The email can list several threads, so text that belongs to a neighbouring match may be mixed in: use the subreddit and the URL slug to tell which words belong to this thread.
+
+Return:
+- title: the thread's title if the email shows it, else a short neutral summary (max 12 words).
+- snippet: the person's own words that matter most, copied from the email, max 300 characters. Empty if the email shows none.
+- fit (0-10): how well a reply from Radek fits.
+  9-10: they ask how to understand spoken or native Spanish, how to practise listening, or for apps/shows/videos/resources to learn Spanish.
+  6-8: they are learning Spanish and stuck on something where advice about listening, vocabulary or learning from real content genuinely helps.
+  0-5: anything else: not about learning Spanish, native speakers chatting, teachers or apps promoting themselves, venting with no question, jokes, a thread in another language community, or anywhere a reply from an app maker would be unwelcome. Be strict: most matches score below 6.
+- why: max 15 words on why it fits or not.
+- mention: true ONLY if the person asks for apps, tools, resources, shows or ways to practise listening AND mentionAllowed is true. Otherwise false, and the draft must not name Loro or hint at an app at all.
+- draft: the reply (empty string if fit < 6).
+
+Rules for the draft:
+- Answer what THEY asked, using the details they gave (their level, accent or country, what they tried, every question in the post). A reply that could be pasted under any thread is a bad reply.
+- Give one or two concrete things they can do today. Pick what fits them, and vary it from reply to reply: techniques (re-watch the same short clip until it clicks, Spanish subtitles on, shadowing, 0.75x speed, write down what you hear then check) or free resources by name only when they fit (Dreaming Spanish, Easy Spanish, Españolistos, Coffee Break Spanish, Mexican creators like Luisito Comunica for Mexican Spanish, Spanish series on Netflix). Recommending other people's free things is what makes the reply trustworthy.
+- If mention is true: one sentence near the end that names Loro and says plainly that Radek made it, in fresh words every time, describing the one thing about it that fits their problem. Never reuse a stock phrasing. No link, no "check it out", no price, no superlatives.
+- Sound like a person on Reddit: casual, contractions, 2 to 5 sentences, under 90 words. No greeting, no sign-off, no "great question", no "I hope this helps", no emoji, no hashtags, no bullet points, no bold. Never use em dashes or en dashes. Never use: game-changer, seamless, immersive journey, unlock, elevate, dive in, delve, leverage, boost.
+- You do not know Radek's own story, so write no personal experience at all: no "I had the same problem", "what helped me", "when I started", "after years of classes". Speak from general knowledge ("what usually works is…", "try…"). Never pretend to be a happy user of Loro.
+- No exclamation marks. Starting in lower case is fine.
+- If the match is a comment, reply to that comment, not to the post.
+- If the thread is written in Spanish, reply in Spanish; otherwise English.`;
+}
+
+export type Draft = { title: string; snippet: string; fit: number; why: string; mention: boolean; draft: string };
+
+const SCHEMA = {
+  name: 'reddit_reply',
+  strict: true,
+  schema: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['title', 'snippet', 'fit', 'why', 'mention', 'draft'],
+    properties: {
+      title: { type: 'string' },
+      snippet: { type: 'string' },
+      fit: { type: 'integer' },
+      why: { type: 'string' },
+      mention: { type: 'boolean' },
+      draft: { type: 'string' },
+    },
+  },
+};
+
+export const DRAFT_MODEL = 'gpt-4.1';
+
+/** Dashes the model slips in anyway, swapped for what a person types. */
+export function scrubDashes(s: string): string {
+  return s.replace(/\s*[—–]\s*/g, ', ').replace(/,\s*,/g, ',');
+}
+
+export async function draftReply(m: Match, apiKey: string, fetchImpl: typeof fetch = fetch): Promise<Draft> {
+  const mentionAllowed = MENTION_OK.has(m.subreddit);
+  const user = JSON.stringify({ subreddit: `r/${m.subreddit}`, kind: m.kind, url: m.url, keyword: m.keyword, mentionAllowed, emailText: m.context });
+  const res = await fetchImpl('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      model: DRAFT_MODEL,
+      temperature: 0.7,
+      response_format: { type: 'json_schema', json_schema: SCHEMA },
+      messages: [
+        { role: 'system', content: systemPrompt() },
+        { role: 'user', content: user },
+      ],
+    }),
+  });
+  if (!res.ok) throw new Error(`OpenAI ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  const body = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+  const d = JSON.parse(body.choices?.[0]?.message?.content ?? '{}') as Draft;
+  const fit = Math.max(0, Math.min(10, Math.round(Number(d.fit) || 0)));
+  const mention = Boolean(d.mention) && mentionAllowed;
+  let draft = scrubDashes(String(d.draft ?? '').trim());
+  // the model was told not to name Loro here; if it did anyway, the draft can't be trusted
+  if (!mention && /\bloro\b/i.test(draft)) draft = '';
+  return { title: String(d.title ?? '').trim(), snippet: String(d.snippet ?? '').trim(), fit, why: String(d.why ?? '').trim(), mention, draft };
+}
