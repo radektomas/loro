@@ -5,7 +5,13 @@
  * The email format is not ours, so the parser leans on the one thing that is
  * stable: Reddit thread URLs. Every reddit.com/r/<sub>/comments/<id>/… link in
  * the email (also when wrapped in a redirect) is one match; the text around it
- * goes to the model, which pulls out the title and the person's words.
+ * goes to the model.
+ *
+ * F5Bot's free alert (seen 2026-12-14) is plain text, one match per two lines:
+ *   Reddit Comments (/r/Miami/): 'Why is it acceptable to say…' by someone
+ *     https://f5bot.com/url?u=https%3A%2F%2Fwww.reddit.com%2Fr%2FMiami%2Fcomments%2F1yke7ot%2Fc%2F19u49xy7kc8o0%3Fcontext%3D3&i=…
+ * It shows only the post's title (for a comment match, the title of the post
+ * the comment sits under), never what the person wrote.
  */
 
 export type Match = {
@@ -17,9 +23,12 @@ export type Match = {
   /** email text around the link: the title and snippet are in here somewhere */
   context: string;
   keyword: string | null;
+  /** the title, when the line above the link is F5Bot's "Reddit Posts (/r/x/): 'title' by user" */
+  title?: string | null;
 };
 
-const THREAD = /reddit\.com\/r\/([A-Za-z0-9_]{2,32})\/comments\/([a-z0-9]{4,12})(?:\/([^/?#\s"'<>)\]]*)(?:\/([a-z0-9]{4,12}))?)?/i;
+// ids end at a boundary so a 13-character comment id (19u49xy7kc8o0) is never cut short
+const THREAD = /reddit\.com\/r\/([A-Za-z0-9_]{2,32})\/comments\/([a-z0-9]{4,16})(?=[/?#&\s"'<>]|$)(?:\/([^/?#\s"'<>)\]]*)(?:\/([a-z0-9]{4,16})(?=[/?#&\s"'<>]|$))?)?/i;
 const ANY_URL = /https?:\/\/[^\s"'<>)\]]+/gi;
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" };
@@ -45,7 +54,7 @@ export function htmlToText(html: string): string {
 }
 
 /** The Reddit thread a URL points at, also through redirect wrappers (?u=https%3A%2F%2Freddit…). */
-export function threadOf(url: string): Omit<Match, 'context' | 'keyword'> | null {
+export function threadOf(url: string): Omit<Match, 'context' | 'keyword' | 'title'> | null {
   let s = url;
   for (let i = 0; i < 3; i++) {
     const m = THREAD.exec(s);
@@ -54,8 +63,9 @@ export function threadOf(url: string): Omit<Match, 'context' | 'keyword'> | null
       const subreddit = sub.toLowerCase();
       const post = postId.toLowerCase();
       const base = `https://www.reddit.com/r/${sub}/comments/${post}/${slug ? slug + '/' : ''}`;
+      // a comment opens with its parents above it, so the thread around it is readable
       return commentId
-        ? { id: `${post}_${commentId.toLowerCase()}`, url: `${base}${commentId.toLowerCase()}/`, subreddit, kind: 'comment' }
+        ? { id: `${post}_${commentId.toLowerCase()}`, url: `${base}${commentId.toLowerCase()}/?context=3`, subreddit, kind: 'comment' }
         : { id: post, url: base, subreddit, kind: 'post' };
     }
     try {
@@ -80,12 +90,28 @@ function keywordIn(text: string): string | null {
  * the text from the previous link to the next one, so whichever side of its
  * link F5Bot puts the title, it is inside.
  */
-export function parseAlert(email: { text?: string | null; html?: string | null }): Match[] {
-  const text = email.html ? htmlToText(email.html) : (email.text ?? '');
-  const hits: { at: number; end: number; t: Omit<Match, 'context' | 'keyword'> }[] = [];
+type Hit = { at: number; end: number; t: Omit<Match, 'context' | 'keyword' | 'title'> };
+function hitsIn(text: string): Hit[] {
+  const hits: Hit[] = [];
   for (const m of text.matchAll(ANY_URL)) {
     const t = threadOf(m[0]);
     if (t) hits.push({ at: m.index!, end: m.index! + m[0].length, t });
+  }
+  return hits;
+}
+
+/** F5Bot's match line: Reddit Posts (/r/sub/): 'title' by user */
+const F5_LINE = /Reddit (?:Posts|Comments) \(\/r\/[^)]*\): '(.*)' by \S+\s*$/;
+/** where one match's text ends: the next match line, a keyword header, or the footer */
+const NEXT_BLOCK = /^\s*(?:Reddit (?:Posts|Comments) \(|Hacker News|Lobste|Keyword\b|Do you have comments|You are receiving)/im;
+
+export function parseAlert(email: { text?: string | null; html?: string | null }): Match[] {
+  // the plain text first: it is the format the parser was checked against
+  let text = email.text ?? '';
+  let hits = hitsIn(text);
+  if (hits.length === 0 && email.html) {
+    text = htmlToText(email.html);
+    hits = hitsIn(text);
   }
   // the same thread is often linked twice (title + "view"); keep the spans of the first
   const out: Match[] = [];
@@ -99,9 +125,13 @@ export function parseAlert(email: { text?: string | null; html?: string | null }
     if (seen.has(h.t.id)) continue;
     seen.add(h.t.id);
     // the title sits right next to its link; anything further up belongs to the previous match
-    const near = before.replace(ANY_URL, '').split('\n').slice(-2).join('\n').slice(-400);
-    const context = `${near}\n[LINK]\n${after.slice(0, 900)}`.replace(ANY_URL, '').replace(/\n{3,}/g, '\n\n').trim();
-    out.push({ ...h.t, context, keyword: lastKeyword });
+    const lines = before.replace(ANY_URL, '').split('\n').map((l) => l.trim()).filter(Boolean);
+    const near = lines.slice(-2).join('\n').slice(-400);
+    const f5 = F5_LINE.exec(lines.at(-1) ?? '');
+    const cut = NEXT_BLOCK.exec(after);
+    const own = (cut ? after.slice(0, cut.index) : after).slice(0, 900);
+    const context = `${near}\n[LINK]\n${own}`.replace(ANY_URL, '').replace(/\n{3,}/g, '\n\n').trim();
+    out.push({ ...h.t, context, keyword: lastKeyword, title: f5 ? f5[1].trim() : null });
   }
   return out;
 }
@@ -122,11 +152,11 @@ export function systemPrompt(): string {
 
 ${LORO_FACTS}
 
-You get the text of an alert email around one Reddit link (marked [LINK]). The email can list several threads, so text that belongs to a neighbouring match may be mixed in: use the subreddit and the URL slug to tell which words belong to this thread.
+You get the text of an alert email around one Reddit link (marked [LINK]). Usually that is only the thread's TITLE: the alert does not show what anyone wrote. For a comment match ("Reddit Comments"), the keyword was in some comment under a post with that title, and you cannot see the comment. So judge fit on the title and subreddit alone, score low when the title doesn't show someone learning Spanish, and write the draft as a reply to the post's question (Radek reads the thread before posting and adjusts).
 
 Return:
 - title: the thread's title if the email shows it, else a short neutral summary (max 12 words).
-- snippet: the person's own words that matter most, copied from the email, max 300 characters. Empty if the email shows none.
+- snippet: the person's own words beyond the title, copied from the email, max 300 characters. Empty if the email shows nothing beyond the title (the usual case). Never make words up.
 - fit (0-10): how well a reply from Radek fits.
   9-10: they ask how to understand spoken or native Spanish, how to practise listening, or for apps/shows/videos/resources to learn Spanish.
   6-8: they are learning Spanish and stuck on something where advice about listening, vocabulary or learning from real content genuinely helps.
@@ -175,7 +205,7 @@ export function scrubDashes(s: string): string {
 
 export async function draftReply(m: Match, apiKey: string, fetchImpl: typeof fetch = fetch): Promise<Draft> {
   const mentionAllowed = MENTION_OK.has(m.subreddit);
-  const user = JSON.stringify({ subreddit: `r/${m.subreddit}`, kind: m.kind, url: m.url, keyword: m.keyword, mentionAllowed, emailText: m.context });
+  const user = JSON.stringify({ subreddit: `r/${m.subreddit}`, kind: m.kind, url: m.url, keyword: m.keyword, title: m.title ?? null, mentionAllowed, emailText: m.context });
   const res = await fetchImpl('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
     headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
