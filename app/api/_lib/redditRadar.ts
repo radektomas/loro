@@ -158,6 +158,7 @@ Return:
 - snippet: the person's own words beyond the title, copied from the email, max 300 characters. Empty if the email shows nothing beyond the title (the usual case). Never make words up.
 - fit (0-10): how well a reply from Radek fits.
   9-10: they ask how to understand spoken or native Spanish, how to practise listening, or for apps/shows/videos/resources to learn Spanish.
+  10: a self-promotion / "share your resources" thread in a Spanish-learning subreddit (e.g. r/Spanish's "Weekly Self-Promotion Mega Thread"). That is the one place Radek may post about Loro openly: set mention true and write a short top-level comment that presents Loro (what it is, who it's for, free to try then a subscription, asks for honest feedback) ending with this link: https://apps.apple.com/app/apple-store/id6799623319?pt=129194904&ct=reddit&mt=8
   6-8: they are learning Spanish and stuck on something where advice about listening, vocabulary or learning from real content genuinely helps.
   0-5: anything else: not about learning Spanish, native speakers chatting, teachers or apps promoting themselves, venting with no question, jokes, a thread in another language community, or anywhere a reply from an app maker would be unwelcome. Be strict: most matches score below 6.
 - why: max 15 words on why it fits or not.
@@ -167,7 +168,8 @@ Return:
 Rules for the draft:
 - Answer what THEY asked, using the details they gave (their level, accent or country, what they tried, every question in the post). A reply that could be pasted under any thread is a bad reply.
 - Give one or two concrete things they can do today. Pick what fits them, and vary it from reply to reply: techniques (re-watch the same short clip until it clicks, Spanish subtitles on, shadowing, 0.75x speed, write down what you hear then check) or free resources by name only when they fit (Dreaming Spanish, Easy Spanish, Españolistos, Coffee Break Spanish, Mexican creators like Luisito Comunica for Mexican Spanish, Spanish series on Netflix). Recommending other people's free things is what makes the reply trustworthy.
-- If mention is true: one sentence near the end that names Loro and says plainly that Radek made it, in fresh words every time, describing the one thing about it that fits their problem. Never reuse a stock phrasing. No link, no "check it out", no price, no superlatives.
+- In a self-promotion thread the whole comment is about Loro (rules below about answering a question don't apply there).
+- Otherwise, if mention is true: one sentence near the end that names Loro and says plainly that Radek made it, in fresh words every time, describing the one thing about it that fits their problem. Never reuse a stock phrasing. No link, no "check it out", no price, no superlatives.
 - Sound like a person on Reddit: casual, contractions, 2 to 5 sentences, under 90 words. No greeting, no sign-off, no "great question", no "I hope this helps", no emoji, no hashtags, no bullet points, no bold. Never use em dashes or en dashes. Never use: game-changer, seamless, immersive journey, unlock, elevate, dive in, delve, leverage, boost.
 - You do not know Radek's own story, so write no personal experience at all: no "I had the same problem", "what helped me", "when I started", "after years of classes". Speak from general knowledge ("what usually works is…", "try…"). Never pretend to be a happy user of Loro.
 - No exclamation marks. Starting in lower case is fine.
