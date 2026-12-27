@@ -1264,7 +1264,7 @@ export function RoadmapPath({
   onPlay: () => void;
   /** Where the map and the current city sit inside this component — the
       walkthrough's Words beats spotlight them (tour/WordsTour.tsx). */
-  onTourLayout?: (part: 'map' | 'stage', y: number, height: number) => void;
+  onTourLayout?: (y: number, height: number) => void;
   /** The trip has reached a city the user has not been welcomed to yet. */
   onArrive?: (from: number, to: number, empty: boolean) => void;
   words: readonly SavedWord[];
@@ -1441,7 +1441,7 @@ export function RoadmapPath({
         style={styles.stageBlock}
         onLayout={(e) => {
           stageY.current.set(s, e.nativeEvent.layout.y);
-          if (s === current) onTourLayout?.('stage', e.nativeEvent.layout.y, e.nativeEvent.layout.height);
+          if (s === current) onTourLayout?.(e.nativeEvent.layout.y, e.nativeEvent.layout.height);
           report();
         }}
       >
@@ -1588,7 +1588,7 @@ export function RoadmapPath({
   return (
     <View>
       {path.length > 0 && (
-        <View onLayout={(e) => onTourLayout?.('map', e.nativeEvent.layout.y, e.nativeEvent.layout.height)}>
+        <View>
         <TripMap
           onPractise={onOpen}
           blue={trip.blue}

@@ -16,12 +16,12 @@ import { TOUR_STAGE, skipTour, useTourLine, type TourLine, type TourStep } from 
  * old one fades — inside a FIXED height, so a longer sentence never nudges
  * the layout above it.
  *
- * The Words beats carry a button (Next / ¡Vamos!) because there the user is
+ * The Words beats carry a button (Next / Show me) because there the user is
  * being shown, not asked to act; on the feed beats the action IS the next
  * step, so there is no button to press — only Skip, always.
  */
 
-export const WORDS_LINES: Record<'wordsHere' | 'wordsTrain' | 'map', TourLine & { cta: string }> = {
+export const WORDS_LINES: Record<'wordsHere' | 'wordsTrain', TourLine & { cta: string }> = {
   wordsHere: {
     key: 'wordsHere',
     title: 'Your words live here',
@@ -37,22 +37,26 @@ export const WORDS_LINES: Record<'wordsHere' | 'wordsTrain' | 'map', TourLine & 
     // The "how am I going to learn" line (day-0 feedback, 2026-12-02), the
     // same rule the word card and the blank's ●○○ chip show (2026-12-07).
     body: 'Write it right 3 times in your videos and it’s learned. Watch it fill up.',
-    cta: 'Next',
-  },
-  map: {
-    key: 'map',
-    title: 'This is your trip',
-    body: 'Learn a city’s words and you fly to the next one.',
-    cta: '¡Vamos!',
+    cta: 'Show me',
   },
 };
 
 const CONTENT_H = 62;
 
-export function TourDock({ step, onNext }: { step: TourStep; onNext: () => void }) {
+export function TourDock({
+  step,
+  canShow,
+  onNext,
+}: {
+  step: TourStep;
+  /** Another video says their word. False: the last button only says go. */
+  canShow: boolean;
+  onNext: () => void;
+}) {
   const feedLine = useTourLine();
-  const words = step === 'wordsHere' || step === 'wordsTrain' || step === 'map' ? WORDS_LINES[step] : null;
-  const line = words ?? (step === 'blank' || step === 'save' || step === 'words' ? feedLine : null);
+  const words = step === 'wordsHere' || step === 'wordsTrain' ? WORDS_LINES[step] : null;
+  const cta = step === 'wordsTrain' && !canShow ? '¡Vamos!' : words?.cta;
+  const line = words ?? (step === 'blank' || step === 'save' || step === 'words' || step === 'back' ? feedLine : null);
   const stage = TOUR_STAGE[step];
 
   return (
@@ -94,7 +98,7 @@ export function TourDock({ step, onNext }: { step: TourStep; onNext: () => void 
               accessibilityRole="button"
               style={({ pressed }) => [styles.next, pressed && { opacity: 0.8 }]}
             >
-              <Text style={styles.nextText}>{words.cta}</Text>
+              <Text style={styles.nextText}>{cta}</Text>
             </Pressable>
           </Animated.View>
         )}

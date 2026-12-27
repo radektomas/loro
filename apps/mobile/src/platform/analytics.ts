@@ -128,8 +128,9 @@ export type EventName =
   | 'restore_empty'
   | 'restore_failed'
   // the first-run walkthrough (tour/tour.ts)
-  | 'tour_step'            // { step, from } — a beat reached: blank, save, words, wordsHere, wordsTrain, map, done
+  | 'tour_step'            // { step, from } — a beat reached: blank, save, words, wordsHere, wordsTrain, back, done (map until 1.9.10)
   | 'tour_skipped'         // { at } — Skip tapped on that beat
+  | 'tour_back'            // { outcome: right|wrong|swiped|not_loaded|no_video } — did the tour's saved word come back
   // the app itself
   | 'video_watched'
   // THE LOOP (2026-09-07). Until this update the log stopped at

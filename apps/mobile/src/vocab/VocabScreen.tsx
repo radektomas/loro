@@ -395,17 +395,16 @@ export function VocabScreen({
   const anchoredRef = useRef(false);
   /**
    * THE WALKTHROUGH'S WORDS BEATS (tour/WordsTour.tsx): this screen knows the
-   * scroll and where the path sits, so it turns "the city", "the next word"
-   * and "the map" into one rect in the overlay's coordinates, scrolls there,
+   * scroll and where the path sits, so it turns "the city" and "the next
+   * word" into one rect in the overlay's coordinates, scrolls there,
    * and hands the rect over once the scroll has landed.
    */
   const tourStep = useTourStep();
   const wordsStep =
-    active && (tourStep === 'wordsHere' || tourStep === 'wordsTrain' || tourStep === 'map') ? tourStep : null;
+    active && (tourStep === 'wordsHere' || tourStep === 'wordsTrain') ? tourStep : null;
   const [tourRect, setTourRect] = useState<TourRect | null>(null);
   const scrollTopRef = useRef(0);
   const scrollOffRef = useRef(0);
-  const mapLayoutRef = useRef<{ y: number; height: number } | null>(null);
   const stageLayoutRef = useRef<{ y: number; height: number } | null>(null);
   useEffect(() => {
     if (!wordsStep) {
@@ -421,9 +420,7 @@ export function VocabScreen({
       if (pathY === null) return; // the empty-trip preview: the card alone
       const screenW = Dimensions.get('window').width;
       let target: { y: number; height: number } | null = null;
-      if (wordsStep === 'map' && mapLayoutRef.current) {
-        target = { y: pathY + mapLayoutRef.current.y, height: mapLayoutRef.current.height };
-      } else if (wordsStep === 'wordsTrain' && wordYRef.current !== null) {
+      if (wordsStep === 'wordsTrain' && wordYRef.current !== null) {
         target = { y: pathY + wordYRef.current - HERE_ROW_H / 2, height: HERE_ROW_H };
       } else if (stageLayoutRef.current) {
         // The sign and the first rows under it — the whole city can be taller
@@ -432,7 +429,7 @@ export function VocabScreen({
       }
       if (!target) return;
       const t = target;
-      scrollRef.current?.scrollTo({ y: Math.max(0, t.y - (wordsStep === 'map' ? 24 : 110)), animated: true });
+      scrollRef.current?.scrollTo({ y: Math.max(0, t.y - 110), animated: true });
       landed = setTimeout(() => {
         setTourRect({
           x: 16,
@@ -770,9 +767,8 @@ export function VocabScreen({
                 onOpen={openDetail}
                 onLongPress={openDetail}
                 onArrive={onArrive}
-                onTourLayout={(part, y, height) => {
-                  if (part === 'map') mapLayoutRef.current = { y, height };
-                  else stageLayoutRef.current = { y, height };
+                onTourLayout={(y, height) => {
+                  stageLayoutRef.current = { y, height };
                 }}
                 onAnchor={(signY, wordY) => {
                   hereYRef.current = signY;

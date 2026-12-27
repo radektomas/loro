@@ -200,6 +200,8 @@ export type FeedWalkthrough = {
       uncoached clips, so due words a returning device carries into
       onboarding cannot freeze a scripted beat. See RecallHost. */
   recallBlanks?: boolean;
+  /** Videos that open now carry a single blue gap — see oneBlueGapRef. */
+  oneBlueGap?: boolean;
   /** Earliest second a blue blank may stop the ACTIVE clip. See RecallHost. */
   minLevelBlankAtS?: number;
   /** The word plays as itself and becomes a gap only at the freeze — a
@@ -1155,6 +1157,16 @@ function FeedBody({
    * so pausing it under the card costs nothing.
    */
   const activeVideoId = activeVideo?.id ?? null;
+  /**
+   * The tour's "one blue gap here" (FeedWalkthrough.oneBlueGap), decided when
+   * a video takes the screen and kept until it leaves. A cap that lifted
+   * mid-video (Skip tour, the tour ending) would replan it, and a new plan
+   * holds at once on every gap the clock has already passed.
+   */
+  const oneBlueGapRef = useRef<{ id: string | null; on: boolean }>({ id: null, on: false });
+  if (oneBlueGapRef.current.id !== activeVideoId) {
+    oneBlueGapRef.current = { id: activeVideoId, on: walkthrough?.oneBlueGap ?? false };
+  }
   useEffect(() => {
     if (activeVideoId === null) return;
     const end = noteReviewSlide(activeVideoId);
@@ -1299,15 +1311,11 @@ function FeedBody({
         video={activeVideo}
         active={active}
         language={language}
-        // The script's word wins when there is one. A review target cannot
-        // exist during onboarding (the Words tab is behind the paywall), so
-        // these two can never both be set.
+        // The script's word wins when there is one. Otherwise a landing's,
+        // the tour's "your word is back" included (tour/tourReturn.ts).
         focusWord={
-          walkthrough
-            ? walkthrough.focusWord
-            : landing && activeVideo && landing.videoId === activeVideo.id
-              ? landing.word
-              : null
+          walkthrough?.focusWord ??
+          (landing && activeVideo && landing.videoId === activeVideo.id ? landing.word : null)
         }
         focusCueIndex={walkthrough?.focusCueIndex}
         // A resumed episode: no blank before the landing second.
@@ -1315,7 +1323,7 @@ function FeedBody({
         recallBlanks={walkthrough?.recallBlanks ?? true}
         // Per-clip during the guided run, core's own rules everywhere else.
         levelBlanks={walkthrough ? (walkthrough.levelBlanks ?? false) : true}
-        maxLevelBlanks={walkthrough?.maxLevelBlanks}
+        maxLevelBlanks={walkthrough?.maxLevelBlanks ?? (oneBlueGapRef.current.on ? 1 : undefined)}
         minLevelBlankAtS={walkthrough?.minLevelBlankAtS}
         revealBlanksUntilHeld={walkthrough?.revealBlanksUntilHeld ?? false}
         scriptedLevelBlankCue={walkthrough?.scriptedLevelBlank?.cueIndex}

@@ -35,7 +35,8 @@ import { claimCardSlot, releaseCardSlot, subscribeToCardSlot } from './cardPacer
  * reaction below pauses anything that starts while open.
  *
  * NOT THE SECOND THE TOUR ENDS (2026-12-07): it waits for a free slot in
- * cardPacer.ts, two videos after the walkthrough, and it goes before the
+ * cardPacer.ts, right after the tour's word is typed back or else two videos
+ * after the walkthrough, and it goes before the
  * feedback and widget cards.
  */
 const TIMES = [

@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { storageDriver } from '../platform/storage';
 import { track } from '../platform/analytics';
+import { resumeStep, type TourStep } from './steps';
+
+export type { TourStep } from './steps';
 
 /**
  * THE FIRST-RUN WALKTHROUGH (Radek, 2026-10-12: "they land on the feed, we
@@ -17,7 +20,8 @@ import { track } from '../platform/analytics';
  *   words       feed: "Saved!" and the Words tab glows → tap it   (Shell)
  *   wordsHere   Words: spotlight on the city and its words        (WordsTour)
  *   wordsTrain  Words: spotlight on the next word — it comes back in videos
- *   map         Words: spotlight on the map → ¡Vamos! → feed
+ *   back        feed: another video opens on their word, as the green gap
+ *               (tourReturn.ts; it replaced the map beat on 2026-12-27)
  *   done
  *
  * ONLY NEW INSTALLS. The script is armed by onboarding finishing on this
@@ -30,10 +34,7 @@ import { track } from '../platform/analytics';
  * needs the tab to be opened to measure what it points at.
  */
 
-export type TourStep = 'off' | 'blank' | 'save' | 'words' | 'wordsHere' | 'wordsTrain' | 'map' | 'done';
-
 const KEY = 'loro.mobile.tour';
-const STEPS: TourStep[] = ['off', 'blank', 'save', 'words', 'wordsHere', 'wordsTrain', 'map', 'done'];
 
 /** Which of the four dots a step lights (the strip's "1/4"). */
 export const TOUR_STAGE: Record<TourStep, number> = {
@@ -43,16 +44,13 @@ export const TOUR_STAGE: Record<TourStep, number> = {
   words: 3,
   wordsHere: 3,
   wordsTrain: 3,
-  map: 4,
+  back: 4,
   done: 0,
 };
 
 function read(): TourStep {
   try {
-    const raw = storageDriver.local.getItem(KEY) as TourStep | null;
-    if (!raw || !STEPS.includes(raw)) return 'off';
-    if (raw === 'wordsHere' || raw === 'wordsTrain' || raw === 'map') return 'words';
-    return raw;
+    return resumeStep(storageDriver.local.getItem(KEY));
   } catch {
     return 'off';
   }

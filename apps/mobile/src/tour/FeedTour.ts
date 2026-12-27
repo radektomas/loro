@@ -6,7 +6,11 @@ import { storage } from '@loro/core/storage';
 import type { Cue, Video, Word } from '@loro/core/types';
 import { usePlayerApi, usePlayerClock, usePlayerStatus } from '../player/PlayerHost';
 import type { FeedWalkthrough } from '../feed/FeedScreen';
-import { setTourLine, setTourStep, type TourLine, type TourStep } from './tour';
+import { returningSurfaces, returnsElsewhere } from '@loro/core/tourWord';
+import { noteTourWordCaught } from '../feed/cardPacer';
+import { track } from '../platform/analytics';
+import { getTourStep, setTourLine, setTourStep, type TourLine, type TourStep } from './tour';
+import { endTourBack, tourBackTarget } from './tourReturn';
 
 /**
  * The feed half of the walkthrough (tour.ts): the beats that happen on top of
@@ -23,12 +27,14 @@ import { setTourLine, setTourStep, type TourLine, type TourStep } from './tour';
  *          player really is parked inside that line, and only then rings the
  *          word and says "Tap the glowing word".
  *   words  "Saved!", clip held; Shell lights the Words tab.
+ *   back   after Words: another video, opened on their word as the green gap
+ *          (tourReturn.ts). The answer ends the tour, and so does a swipe.
  *
  * A save at ANY beat counts — the user who taps a word before the blank came
  * did the thing the tour was going to ask for.
  */
 
-const LINES: Record<'sound' | 'blank' | 'nice' | 'missed' | 'save' | 'words', TourLine> = {
+const LINES: Record<'sound' | 'blank' | 'nice' | 'missed' | 'save' | 'words' | 'back' | 'caught' | 'notYet', TourLine> = {
   // Names the control on screen: the mint "Tap for sound" pill under the
   // video (FeedScreen SoundControl), not a gesture nobody can see.
   sound: { key: 'sound', title: 'Turn the sound on', body: 'Tap the green “Tap for sound” button under the video.' },
@@ -40,10 +46,17 @@ const LINES: Record<'sound' | 'blank' | 'nice' | 'missed' | 'save' | 'words', To
   missed: { key: 'missed', title: 'Not quite, no worries', body: 'I saved that word for you. Now let’s save one more.' },
   save: { key: 'save', title: 'Tap the glowing word', body: 'See what it means, then save it.' },
   words: { key: 'words', title: 'Saved!', body: 'Now tap Words, right below.' },
+  back: { key: 'back', title: 'Here’s your word again', body: 'New video, same word. Type what you hear.' },
+  caught: { key: 'caught', title: 'You caught it!', body: 'Two more like that and it’s learned.' },
+  notYet: { key: 'notYet', title: 'Not quite, no worries', body: 'It’ll come back in another video.' },
 };
 
 /** Long enough for the answer's own green celebration (Celebration.tsx). */
 const AFTER_BLANK_MS = 1600;
+/** Long enough to read Loro's line on the word that came back. */
+const AFTER_BACK_MS = 2800;
+/** Their word's video has not come up after this long: let them go. */
+const BACK_LOAD_MS = 12_000;
 /** No blue gap in the first clip after this long: go on to the save beat. */
 const BLANK_FALLBACK_MS = 40_000;
 /** The clip plays this long after the blank before a stop may be chosen. */
@@ -70,8 +83,11 @@ type Target = { cueIndex: number; word: Word; stopAt: number; cue: Cue };
  * line, and — the bug Radek hit twice — the line is not the one that just
  * held a blank: that line draws its blank word as the green answer, which
  * cannot carry a ring, so a stop there showed no glowing word at all.
+ *
+ * `returning` narrows it to words another video says (core tourWord), so the
+ * tour's last beat has somewhere to show it again.
  */
-function targetIn(video: Video, idx: number, after: number, avoidCues: Set<number>): Target | null {
+function targetIn(video: Video, idx: number, after: number, avoidCues: Set<number>, returning: ReadonlySet<string> | null): Target | null {
   if (avoidCues.has(idx)) return null;
   const cue = video.cues[idx];
   if (!cue || cue.words.length === 0) return null;
@@ -86,7 +102,8 @@ function targetIn(video: Video, idx: number, after: number, avoidCues: Set<numbe
       !taken.has(key) &&
       w.end > after &&
       w.end <= cue.end - LINE_TAIL_S &&
-      lookupGloss(video, w.text) !== null
+      lookupGloss(video, w.text) !== null &&
+      (returning === null || returnsElsewhere(video, w.text, returning))
     );
   });
   const word = ok.find((w) => normalizeSurface(w.text).length >= 4) ?? ok[0];
@@ -100,6 +117,8 @@ export function useFeedTour(step: TourStep): FeedWalkthrough | undefined {
   const [spotlight, setSpotlight] = useState<{ cueIndex: number; surface: string } | null>(null);
   /** The tour's blue blank was answered wrong — Loro says so, kindly. */
   const [missed, setMissed] = useState(false);
+  /** The word that came back: how it was answered. */
+  const [caught, setCaught] = useState<boolean | null>(null);
   const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Cues that held a blank in this clip (onBlankResolved) — never rung. */
   const blankCues = useRef<Set<number>>(new Set());
@@ -148,6 +167,8 @@ export function useFeedTour(step: TourStep): FeedWalkthrough | undefined {
     /** After a seek of ours, the clock needs a moment to report the new spot. */
     let settleUntil = 0;
     let tries = 0;
+    /** Ring only a word that returns, if this clip has one; undefined: not looked. */
+    let returning: ReadonlySet<string> | null | undefined;
     const now = () =>
       clock.isPlaying.value
         ? clock.anchorTime.value + ((Date.now() - clock.anchorAt.value) / 1000) * clock.rate.value
@@ -158,6 +179,11 @@ export function useFeedTour(step: TourStep): FeedWalkthrough | undefined {
       const video = findVideo(status.loadedVideoId);
       if (!video) return;
       const t = now();
+      if (returning === undefined) {
+        const all = returningSurfaces(getCatalog());
+        returning = video.cues.some((_, i) => targetIn(video, i, 0, blankCues.current, all)) ? all : null;
+      }
+      const words = returning;
 
       if (phase === 'listen') {
         if (Date.now() - entered < SAVE_LEAD_MS) return;
@@ -174,10 +200,10 @@ export function useFeedTour(step: TourStep): FeedWalkthrough | undefined {
         let leftAhead = false;
         for (let i = 0; i < video.cues.length && !leftAhead; i++) {
           if (video.cues[i].end <= t) continue;
-          leftAhead = targetIn(video, i, t + 0.05, blankCues.current) !== null;
+          leftAhead = targetIn(video, i, t + 0.05, blankCues.current, words) !== null;
         }
         if (ended || !leftAhead) {
-          for (let i = 0; i < video.cues.length && !target; i++) target = targetIn(video, i, 0, blankCues.current);
+          for (let i = 0; i < video.cues.length && !target; i++) target = targetIn(video, i, 0, blankCues.current, words);
           if (target) {
             api.seek(Math.max(target.cue.start - 0.3, 0));
             api.play();
@@ -187,12 +213,12 @@ export function useFeedTour(step: TourStep): FeedWalkthrough | undefined {
           return;
         }
         const idx = video.cues.findIndex((c) => c.start <= t && t <= c.end);
-        target = idx >= 0 ? targetIn(video, idx, t + 0.05, blankCues.current) : null;
+        target = idx >= 0 ? targetIn(video, idx, t + 0.05, blankCues.current, words) : null;
         if (!target && Date.now() - entered > SAVE_LEAD_MS + QUIET_JUMP_MS) {
           // A quiet stretch (music, a pause): jump to just before the next
           // usable line and let it play into the stop like any other.
           for (let i = 0; i < video.cues.length && !target; i++) {
-            if (video.cues[i].start > t) target = targetIn(video, i, 0, blankCues.current);
+            if (video.cues[i].start > t) target = targetIn(video, i, 0, blankCues.current, words);
           }
           if (target) {
             api.seek(Math.max(target.cue.start - 0.2, 0));
@@ -250,14 +276,26 @@ export function useFeedTour(step: TourStep): FeedWalkthrough | undefined {
   }, [step, spotlight, status.playing, api]);
 
   const onBlankResolved = useCallback(
-    (_kind: 'recall' | 'level', cueIndex: number, correct: boolean) => {
+    (kind: 'recall' | 'level', cueIndex: number, correct: boolean) => {
       blankCues.current.add(cueIndex);
+      if (step === 'back') {
+        if (kind !== 'recall' || caught !== null) return;
+        setCaught(correct);
+        track('tour_back', { outcome: correct ? 'right' : 'wrong' });
+        if (advanceTimer.current) clearTimeout(advanceTimer.current);
+        advanceTimer.current = setTimeout(() => {
+          if (getTourStep() !== 'back') return; // Skip, meanwhile
+          setTourStep('done');
+          if (correct) noteTourWordCaught();
+        }, AFTER_BACK_MS);
+        return;
+      }
       if (step !== 'blank') return;
       setMissed(!correct);
       if (advanceTimer.current) clearTimeout(advanceTimer.current);
       advanceTimer.current = setTimeout(() => setTourStep('save'), AFTER_BLANK_MS);
     },
-    [step]
+    [step, caught]
   );
 
   const onWordSaved = useCallback(() => {
@@ -266,6 +304,35 @@ export function useFeedTour(step: TourStep): FeedWalkthrough | undefined {
     setSpotlight(null);
     setTourStep('words');
   }, [step]);
+
+  /**
+   * BACK: the landing opens the video just before their word and the planner
+   * holds on it. Nothing to script but the two ways it ends unanswered: they
+   * swiped on, or the video never came.
+   */
+  const arrived = useRef(false);
+  /** It really played: a removed video loads its error page and never does. */
+  const played = useRef(false);
+  useEffect(() => {
+    if (step !== 'back') {
+      arrived.current = false;
+      played.current = false;
+      setCaught(null);
+      return;
+    }
+    const t = setTimeout(() => {
+      if (!played.current) endTourBack('not_loaded');
+    }, BACK_LOAD_MS);
+    return () => clearTimeout(t);
+  }, [step]);
+  useEffect(() => {
+    if (step !== 'back') return;
+    const here = findVideo(status.loadedVideoId)?.id === tourBackTarget()?.videoId;
+    if (here) {
+      arrived.current = true;
+      if (status.playing) played.current = true;
+    } else if (arrived.current && caught === null) endTourBack('swiped');
+  }, [step, status.loadedVideoId, status.playing, caught]);
 
   // Loro's line for the dock.
   const line: TourLine | null =
@@ -281,9 +348,15 @@ export function useFeedTour(step: TourStep): FeedWalkthrough | undefined {
             : LINES.nice
         : step === 'words'
           ? LINES.words
-          : null;
+          : step === 'back'
+            ? caught === null
+              ? LINES.back
+              : caught
+                ? LINES.caught
+                : LINES.notYet
+            : null;
   useEffect(() => {
-    if (step === 'blank' || step === 'save' || step === 'words') setTourLine(line);
+    if (step === 'blank' || step === 'save' || step === 'words' || step === 'back') setTourLine(line);
   }, [step, line]);
 
   return useMemo<FeedWalkthrough | undefined>(
@@ -294,6 +367,9 @@ export function useFeedTour(step: TourStep): FeedWalkthrough | undefined {
             coach: null,
             focusWord: null,
             levelBlanks: true,
+            // Until a word is saved: a second gap would hold the clip while
+            // Loro is saying "I'll stop on a word for you".
+            oneBlueGap: step === 'blank' || step === 'save',
             onBlankResolved,
             onWordSaved,
           }

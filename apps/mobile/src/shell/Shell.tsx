@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { subscribeToNotificationRoute } from '../platform/notifications';
@@ -18,6 +18,7 @@ import { initLevelUp } from '../feed/levelUp';
 import { SharePreviewHost } from '../share/SharePreview';
 import { subscribeToMadridDone } from '../paywall/freePass';
 import { isTouring, setTourStep, useTourStep, type TourStep } from '../tour/tour';
+import { findTourReturn, startTourBack } from '../tour/tourReturn';
 import { TourDock } from '../tour/TourDock';
 import { useFeedTour } from '../tour/FeedTour';
 
@@ -140,15 +141,16 @@ export function Shell() {
    */
   const tourStep = useTourStep();
   const touring = isTouring(tourStep);
-  /** The Words beats' button, in the dock: city → word → map → the feed. */
+  /** Where their word comes back, looked up as Loro says that it does. */
+  const tourReturn = useMemo(() => (tourStep === 'wordsTrain' ? findTourReturn() : null), [tourStep]);
+  /** The Words beats' button, in the dock: city → word → the feed, on their word. */
   const tourNext = useCallback(() => {
     if (tourStep === 'wordsHere') setTourStep('wordsTrain');
-    else if (tourStep === 'wordsTrain') setTourStep('map');
-    else if (tourStep === 'map') {
-      setTourStep('done');
+    else if (tourStep === 'wordsTrain') {
+      startTourBack(tourReturn);
       setTab('feed');
     }
-  }, [tourStep]);
+  }, [tourStep, tourReturn]);
   const ring = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (tourStep !== 'words') return;
@@ -164,7 +166,7 @@ export function Shell() {
   // The Words beats belong to the Words tab: a user who leaves it mid-tour
   // is sent back to "open Words" rather than finding a stranded overlay.
   useEffect(() => {
-    if (tab !== 'vocab' && (tourStep === 'wordsHere' || tourStep === 'wordsTrain' || tourStep === 'map')) {
+    if (tab !== 'vocab' && (tourStep === 'wordsHere' || tourStep === 'wordsTrain')) {
       setTourStep('words');
     }
   }, [tab, tourStep]);
@@ -288,7 +290,7 @@ export function Shell() {
       >
         {/* Loro's dock: the walkthrough's one voice, part of the bar so it
             covers nothing above it (tour/TourDock.tsx). */}
-        {touring && <TourDock step={tourStep} onNext={tourNext} />}
+        {touring && <TourDock step={tourStep} canShow={tourReturn !== null} onNext={tourNext} />}
         <View style={styles.tabs}>
         {TABS.map((entry) => {
           const selected = tab === entry.key;

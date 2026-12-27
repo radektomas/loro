@@ -23,6 +23,10 @@ import { isReminderAskDue } from './reminderAskBus';
  *   - for anything but the reminder: the reminder is not still waiting. It
  *     goes first; it is the one that brings them back tomorrow.
  *
+ * ONE EXCEPTION (2026-12-27): someone who just typed their own word back in
+ * the tour gets the reminder ask there and then, while "your words come back"
+ * is something they have seen. See noteTourWordCaught.
+ *
  * COUNTED IN VIDEOS, NOT SECONDS. A video reached is the user doing the thing
  * they came for; a clock would pop a card on someone still on the first clip.
  * In memory only: a new launch starts clear, which is what a new launch is.
@@ -40,6 +44,7 @@ let lastTourVideo = Number.NEGATIVE_INFINITY;
 let lastClosedVideo = Number.NEGATIVE_INFINITY;
 let obscured = false;
 let held = false;
+let wordCaught = false;
 
 const listeners = new Set<() => void>();
 function changed(): void {
@@ -72,16 +77,24 @@ export function noteCardObscured(next: boolean): void {
 
 export function cardSlotFree(who: CardAsk): boolean {
   if (held || obscured || isTouring()) return false;
+  if (who === 'reminder' && wordCaught) return true;
   if (videos - lastTourVideo < AFTER_TOUR_VIDEOS) return false;
   if (videos - lastClosedVideo < GAP_VIDEOS) return false;
   if (who !== 'reminder' && isReminderAskDue()) return false;
   return true;
 }
 
+/** The tour's last beat was answered right, and the tour is over. */
+export function noteTourWordCaught(): void {
+  wordCaught = true;
+  changed();
+}
+
 /** Take the slot for an ask whose opening is async (the reminder checks iOS
     first). False: not now, try on the next change. */
 export function claimCardSlot(who: CardAsk): boolean {
   if (!cardSlotFree(who)) return false;
+  if (who === 'reminder') wordCaught = false;
   held = true;
   return true;
 }
