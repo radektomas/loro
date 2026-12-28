@@ -49,7 +49,8 @@ export function TourDock({
   onNext,
 }: {
   step: TourStep;
-  /** Another video says their word. False: the last button only says go. */
+  /** Another video says their word, or we are still looking. False: the last
+      button only says go. */
   canShow: boolean;
   onNext: () => void;
 }) {

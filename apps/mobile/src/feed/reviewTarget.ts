@@ -37,6 +37,14 @@ export type ReviewTarget = {
   startsAt: number;
 };
 
+/** The feed opens this long before the word, for its sentence. */
+const REVIEW_LEAD_IN_S = 3;
+
+/** The second a landing's video opens at. */
+export function reviewOpensAt(startsAt: number): number {
+  return Math.max(0, startsAt - REVIEW_LEAD_IN_S);
+}
+
 let parked: ReviewTarget | null = null;
 const listeners = new Set<(target: ReviewTarget) => void>();
 

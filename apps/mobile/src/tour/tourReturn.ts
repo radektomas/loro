@@ -3,9 +3,10 @@ import type { ReviewLanding } from '@loro/core/occurrences';
 import { storage } from '@loro/core/storage';
 import { pickTourReturn } from '@loro/core/tourWord';
 import type { SavedWord } from '@loro/core/types';
-import { requestReviewTarget } from '../feed/reviewTarget';
+import { requestReviewTarget, reviewOpensAt } from '../feed/reviewTarget';
 import { makeDueNow } from '../onboarding/walkthrough';
 import { track } from '../platform/analytics';
+import { noteTourWord } from '../platform/tourWord';
 import { getTourStep, setTourStep } from './tour';
 
 /**
@@ -29,6 +30,13 @@ export function findTourReturn(): TourReturn | null {
   return pickTourReturn(getCatalog(), storage.getSavedWords(), new Set(storage.getWatchedVideoIds()));
 }
 
+/** What to have the player buffer while they look at Words. */
+export function tourReturnVideo(found: TourReturn): { youtubeId: string; at: number; poster: string } | null {
+  const video = getCatalog().find((v) => v.id === found.landing.videoId);
+  if (!video?.youtubeId) return null;
+  return { youtubeId: video.youtubeId, at: reviewOpensAt(found.landing.startsAt), poster: video.poster };
+}
+
 /** The caller shows the feed next. With nowhere to go, the tour is over. */
 export function startTourBack(found: TourReturn | null): void {
   if (!found || !makeDueNow(found.word.text, found.word.videoId)) {
@@ -39,6 +47,7 @@ export function startTourBack(found: TourReturn | null): void {
   const { word, landing } = found;
   target = { videoId: landing.videoId, word: word.text };
   requestReviewTarget({ videoId: landing.videoId, word: word.text, startsAt: landing.startsAt });
+  noteTourWord(word.text);
   setTourStep('back');
 }
 

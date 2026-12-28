@@ -1,5 +1,5 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
+import { memo, useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
+import { Animated, Easing, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { subscribeToNotificationRoute } from '../platform/notifications';
 import { subscribeToWidgetTap } from '../platform/lockWidget';
@@ -18,7 +18,8 @@ import { initLevelUp } from '../feed/levelUp';
 import { SharePreviewHost } from '../share/SharePreview';
 import { subscribeToMadridDone } from '../paywall/freePass';
 import { isTouring, setTourStep, useTourStep, type TourStep } from '../tour/tour';
-import { findTourReturn, startTourBack } from '../tour/tourReturn';
+import { findTourReturn, startTourBack, tourReturnVideo, type TourReturn } from '../tour/tourReturn';
+import { usePlayerApi } from '../player/PlayerHost';
 import { TourDock } from '../tour/TourDock';
 import { useFeedTour } from '../tour/FeedTour';
 
@@ -103,6 +104,9 @@ function TourFeed({
   const walkthrough = useFeedTour(step);
   return <Feed active={active} onGoToProgress={onGoToProgress} onGoToWords={onGoToWords} walkthrough={walkthrough} />;
 }
+/** Words has drawn by now. */
+const TOUR_LOOK_AFTER_MS = 350;
+
 const Vocab = memo(VocabScreen);
 const Progress = memo(ProgressScreen);
 
@@ -141,16 +145,45 @@ export function Shell() {
    */
   const tourStep = useTourStep();
   const touring = isTouring(tourStep);
-  /** Where their word comes back, looked up as Loro says that it does. */
-  const tourReturn = useMemo(() => (tourStep === 'wordsTrain' ? findTourReturn() : null), [tourStep]);
+  /**
+   * THE TIME THEY SPEND IN WORDS IS THE TIME WE HAVE (Radek, 2026-12-28: "it
+   * cannot lag"). As Words opens, find the video that says their word and
+   * have the player buffer it, silent, so "Show me" only has to press play.
+   * After the tab has drawn, so the search never slows it. Undefined: still
+   * looking.
+   */
+  const player = usePlayerApi();
+  const [tourReturn, setTourReturn] = useState<TourReturn | null | undefined>(undefined);
+  const inWordsBeats = tourStep === 'wordsHere' || tourStep === 'wordsTrain';
+  useEffect(() => {
+    if (!inWordsBeats) return;
+    setTourReturn(undefined);
+    const t = setTimeout(() => {
+      const found = findTourReturn();
+      setTourReturn(found);
+      const video = found && tourReturnVideo(found);
+      if (!video) return;
+      player.warm(video.youtubeId, video.at);
+      void Image.prefetch(video.poster).catch(() => {});
+    }, TOUR_LOOK_AFTER_MS);
+    return () => clearTimeout(t);
+  }, [inWordsBeats, player]);
+  // Back on the feed any other way: its own video, not the warmed one.
+  useEffect(() => {
+    if (tab === 'feed' && tourStep !== 'back') player.cancelWarm();
+  }, [tab, tourStep, player]);
+  /** The feed fades in under "Show me" instead of cutting. */
+  const feedFade = useRef(new Animated.Value(1)).current;
   /** The Words beats' button, in the dock: city → word → the feed, on their word. */
   const tourNext = useCallback(() => {
     if (tourStep === 'wordsHere') setTourStep('wordsTrain');
     else if (tourStep === 'wordsTrain') {
-      startTourBack(tourReturn);
+      feedFade.setValue(0);
+      startTourBack(tourReturn === undefined ? findTourReturn() : tourReturn);
       setTab('feed');
+      Animated.timing(feedFade, { toValue: 1, duration: 280, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
     }
-  }, [tourStep, tourReturn]);
+  }, [tourStep, tourReturn, feedFade]);
   const ring = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (tourStep !== 'words') return;
@@ -271,11 +304,11 @@ export function Shell() {
           layout, so the visible one gets the whole area. A conditional render
           would drop that state instead. */}
       <View style={styles.screens}>
-        <View style={[styles.screen, tab !== 'feed' && styles.hidden]}>
+        <Animated.View style={[styles.screen, { opacity: feedFade }, tab !== 'feed' && styles.hidden]}>
           {/* Always the same component, so the end of the tour never remounts
               the feed (its scroll, its player box, the clip playing). */}
           <TourFeed step={tourStep} active={tab === 'feed'} onGoToProgress={goToProgress} onGoToWords={goToWords} />
-        </View>
+        </Animated.View>
         <View style={[styles.screen, tab !== 'vocab' && styles.hidden]}>
           <Vocab active={tab === 'vocab'} onGoToFeed={goToFeed} />
         </View>

@@ -70,6 +70,7 @@ import {
   consumeReviewTarget,
   subscribeToReviewTarget,
   type ReviewTarget,
+  reviewOpensAt,
 } from './reviewTarget';
 import { SEEK_BACK_PAD_S } from './recall';
 import { SessionSavePrompt } from './SessionSavePrompt';
@@ -110,17 +111,9 @@ const VISIBLE_PERCENT = 60;
 const PLAYER_ASPECT = 9 / 16;
 const EPISODE_ASPECT = 16 / 9;
 
-/**
- * How much speech to hear before the word a review jumped to. The same three
- * seconds the Words screen's hear-it player uses, and for the same reason:
- * a word arriving cold is a quiz question, a word arriving in a sentence is a
- * memory.
- */
 /** Breathing room between the lifted player's bottom edge and the answer
     bar's top edge, in points. */
 const PLAYER_LIFT_GAP = 6;
-
-const REVIEW_LEAD_IN_S = 3;
 
 /** How often an EMPTY feed re-asks for the catalog — see the retry effect in
     FeedScreen. */
@@ -200,8 +193,10 @@ export type FeedWalkthrough = {
       uncoached clips, so due words a returning device carries into
       onboarding cannot freeze a scripted beat. See RecallHost. */
   recallBlanks?: boolean;
-  /** Videos that open now carry a single blue gap — see oneBlueGapRef. */
+  /** Videos that open now carry a single blue gap — see gapsRef. */
   oneBlueGap?: boolean;
+  /** Videos that open now hold on the landing's word and nothing else. */
+  onlyLandingWord?: boolean;
   /** Earliest second a blue blank may stop the ACTIVE clip. See RecallHost. */
   minLevelBlankAtS?: number;
   /** The word plays as itself and becomes a gap only at the freeze — a
@@ -1079,11 +1074,16 @@ function FeedBody({
     // Recorded even when the slide is already the right one: the seek and the
     // blank plan still have work to do.
     setLanding(pendingTarget);
-    if (index === activeIndex) return; // already here — no remount needed
+    // Remounted even when the index is already right. The re-cut usually puts
+    // the target at 0, and a user still on their first video IS at 0: skipping
+    // the remount there left the old list to keep its old video in view
+    // (FlashList's maintainVisibleContentPosition), which dragged the feed
+    // back to it and off the word (Radek on device, 2026-12-28).
+    mountIndexRef.current = index;
     jumpTargetRef.current = index;
     setActiveIndex(index);
     setListGeneration((generation) => generation + 1);
-  }, [pendingTarget, active, pageHeight, videos, activeIndex]);
+  }, [pendingTarget, active, pageHeight, videos]);
 
   /**
    * THE JUMP'S GUARD RAIL. A mounting list reports viewability as it settles,
@@ -1158,14 +1158,22 @@ function FeedBody({
    */
   const activeVideoId = activeVideo?.id ?? null;
   /**
-   * The tour's "one blue gap here" (FeedWalkthrough.oneBlueGap), decided when
-   * a video takes the screen and kept until it leaves. A cap that lifted
+   * The tour's say over this video's gaps (FeedWalkthrough.oneBlueGap and
+   * onlyLandingWord), decided when it takes the screen and kept until it leaves. A cap that lifted
    * mid-video (Skip tour, the tour ending) would replan it, and a new plan
    * holds at once on every gap the clock has already passed.
    */
-  const oneBlueGapRef = useRef<{ id: string | null; on: boolean }>({ id: null, on: false });
-  if (oneBlueGapRef.current.id !== activeVideoId) {
-    oneBlueGapRef.current = { id: activeVideoId, on: walkthrough?.oneBlueGap ?? false };
+  const gapsRef = useRef<{ id: string | null; oneBlue: boolean; onlyWord: boolean }>({
+    id: null,
+    oneBlue: false,
+    onlyWord: false,
+  });
+  if (gapsRef.current.id !== activeVideoId) {
+    gapsRef.current = {
+      id: activeVideoId,
+      oneBlue: walkthrough?.oneBlueGap ?? false,
+      onlyWord: walkthrough?.onlyLandingWord ?? false,
+    };
   }
   useEffect(() => {
     if (activeVideoId === null) return;
@@ -1296,6 +1304,16 @@ function FeedBody({
   useEffect(() => {
     if (!active) api.pause();
   }, [active, api]);
+  // THE FEED CAN LEAVE WITH THE PLAYER UP. PlayerHost outlives this screen, so
+  // when the paywall takes the feed's place (signed out, subscription over)
+  // the last video stayed drawn on top of it (Radek on device, 2026-12-28).
+  useEffect(
+    () => () => {
+      api.pause();
+      setPlayerBox({ top: 0, left: 0, width: 0, height: 0, visible: false });
+    },
+    [api, setPlayerBox]
+  );
 
   return (
     <>
@@ -1323,7 +1341,8 @@ function FeedBody({
         recallBlanks={walkthrough?.recallBlanks ?? true}
         // Per-clip during the guided run, core's own rules everywhere else.
         levelBlanks={walkthrough ? (walkthrough.levelBlanks ?? false) : true}
-        maxLevelBlanks={walkthrough?.maxLevelBlanks ?? (oneBlueGapRef.current.on ? 1 : undefined)}
+        maxLevelBlanks={walkthrough?.maxLevelBlanks ?? (gapsRef.current.oneBlue ? 1 : undefined)}
+        onlyFocusWord={gapsRef.current.onlyWord}
         minLevelBlankAtS={walkthrough?.minLevelBlankAtS}
         revealBlanksUntilHeld={walkthrough?.revealBlanksUntilHeld ?? false}
         scriptedLevelBlankCue={walkthrough?.scriptedLevelBlank?.cueIndex}
@@ -1502,6 +1521,7 @@ function FeedBody({
           <PlayerDriver
             video={activeVideo}
             landing={landing}
+            waiting={pendingTarget !== null}
             startSeconds={walkthrough?.startSeconds ?? (resumeAt > 0 ? resumeAt : null)}
           />
           {episodes && (
@@ -1758,10 +1778,15 @@ function useStableViewability(setActiveIndex: (index: number) => void) {
 function PlayerDriver({
   video,
   landing,
+  waiting,
   startSeconds,
 }: {
   video: EmbedVideo | null;
   landing: ReviewTarget | null;
+  /** A landing is on its way. The re-cut feed shows its video a commit before
+      the landing names the second; loading then meant loading twice, and the
+      second load cut off the first one's play (2026-12-28, on device). */
+  waiting: boolean;
   /** Open the clip here instead of at 0. Null in the real feed. */
   startSeconds?: number | null;
 }) {
@@ -1769,6 +1794,11 @@ function PlayerDriver({
   const status = usePlayerStatus();
   const { anchorTime, isPlaying } = usePlayerClock();
   const appliedRef = useRef<ReviewTarget | null>(null);
+  const droveRef = useRef<{
+    video: EmbedVideo;
+    landing: ReviewTarget | null;
+    startSeconds: number | null | undefined;
+  } | null>(null);
 
   // Dev only: the dev menu's "play this id" — see platform/devMenu.ts.
   useEffect(() => {
@@ -1777,7 +1807,12 @@ function PlayerDriver({
   }, [api]);
 
   useEffect(() => {
-    if (!video || !status.ready) return;
+    if (!video || !status.ready || waiting) return;
+    // A landing that came to nothing (its video is not in this feed) only
+    // flipped `waiting`: whatever is on screen plays on.
+    const last = droveRef.current;
+    if (last && last.video === video && last.landing === landing && last.startSeconds === startSeconds) return;
+    droveRef.current = { video, landing, startSeconds };
     const opening =
       landing && landing.videoId === video.id && appliedRef.current !== landing
         ? landing
@@ -1786,7 +1821,7 @@ function PlayerDriver({
     // A review target wins: it is a specific word the user asked to see, while
     // the walkthrough's offset is only a nicety about pacing.
     const from = opening
-      ? Math.max(0, opening.startsAt - REVIEW_LEAD_IN_S)
+      ? reviewOpensAt(opening.startsAt)
       : startSeconds != null && startSeconds > 0
         ? startSeconds
         : undefined;
@@ -1813,7 +1848,7 @@ function PlayerDriver({
      * a path three device reports have already crossed.
      */
     if (!opening) return;
-    const seededAt = Math.max(0, opening.startsAt - REVIEW_LEAD_IN_S);
+    const seededAt = reviewOpensAt(opening.startsAt);
     const verify = setTimeout(() => {
       const t = anchorTime.value;
       const stalled = !isPlaying.value && Math.abs(t - seededAt) < 0.25;
@@ -1831,7 +1866,7 @@ function PlayerDriver({
       }
     }, LANDING_VERIFY_MS);
     return () => clearTimeout(verify);
-  }, [video, status.ready, api, landing, startSeconds, anchorTime, isPlaying]);
+  }, [video, status.ready, api, landing, waiting, startSeconds, anchorTime, isPlaying]);
 
   return null;
 }

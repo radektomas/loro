@@ -92,6 +92,14 @@ export type PlayerApi = {
    * different second" is a real request.
    */
   loadAndPlay(youtubeId: string, startSeconds?: number): void;
+  /**
+   * Buffer a video, silent and paused, while another tab is on screen. The
+   * next loadAndPlay for it starts at once; status and clock do not move
+   * until then. Pass the same start the load will use.
+   */
+  warm(youtubeId: string, startSeconds: number): void;
+  /** The warmed video is not wanted: put the one before it back. */
+  cancelWarm(): void;
   play(): void;
   pause(): void;
   togglePlay(): void;
@@ -148,6 +156,8 @@ export type PlayerStatus = {
 
 const NOOP_API: PlayerApi = {
   loadAndPlay: () => {},
+  warm: () => {},
+  cancelWarm: () => {},
   play: () => {},
   pause: () => {},
   togglePlay: () => {},
@@ -272,13 +282,16 @@ export function PlayerHost({ children }: { children: ReactNode }) {
   /** The id the current play request belongs to. Guards loadAndPlay against
       re-issuing a load for the video already on the player. */
   const requestedIdRef = useRef<string | null>(null);
+  /** A video is warming; where the one it replaced had got to. */
+  const warmRef = useRef<{ prevId: string; prevTime: number } | null>(null);
   /** When the current load was sent — read once by the playResult log. */
   const loadAtRef = useRef<{ id: string; at: number } | null>(null);
 
   const send = useCallback((cmd: Record<string, unknown>) => {
     const id = `c${++seqRef.current}`;
     webRef.current?.injectJavaScript(
-      `window.__cmd(${JSON.stringify({ ...cmd, id })}); true;`
+      // A command's own id wins: a load is matched by it (see playResult).
+      `window.__cmd(${JSON.stringify({ id, ...cmd })}); true;`
     );
   }, []);
 
@@ -379,7 +392,9 @@ export function PlayerHost({ children }: { children: ReactNode }) {
   const api = useMemo<PlayerApi>(
     () => ({
       loadAndPlay(youtubeId: string, startSeconds?: number) {
-        if (requestedIdRef.current === youtubeId && startSeconds === undefined) return;
+        // While another video is warming, the one we think is loaded is not.
+        if (!warmRef.current && requestedIdRef.current === youtubeId && startSeconds === undefined) return;
+        warmRef.current = null;
         requestedIdRef.current = youtubeId;
         loadAtRef.current = { id: youtubeId, at: Date.now() };
         const start = startSeconds !== undefined && startSeconds > 0 ? startSeconds : 0;
@@ -405,6 +420,16 @@ export function PlayerHost({ children }: { children: ReactNode }) {
           availableRates: null,
         }));
         send({ cmd: 'load', id: `load:${youtubeId}`, videoId: youtubeId, andPlay: true, start });
+      },
+      warm(youtubeId: string, startSeconds: number) {
+        const prevId = requestedIdRef.current;
+        if (!prevId || prevId === youtubeId || warmRef.current) return;
+        warmRef.current = { prevId, prevTime: anchorTime.value };
+        send({ cmd: 'load', warm: true, videoId: youtubeId, start: startSeconds });
+      },
+      cancelWarm() {
+        const back = warmRef.current;
+        if (back) api.loadAndPlay(back.prevId, back.prevTime);
       },
       play() {
         send({ cmd: 'play' });

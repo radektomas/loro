@@ -21,6 +21,7 @@ import {
   type NotifRoute,
 } from './notificationCopy';
 import { learnedTotal } from '../feed/wordLearned';
+import { getTourWord } from './tourWord';
 import { track } from './analytics';
 import { storageDriver } from './storage';
 
@@ -529,7 +530,12 @@ function copyContext(
 ): CopyContext {
   const words = storage.getSavedWords();
   const back = wordsBackAt(at);
-  const named = back.length > 0 ? back[dayNumber(at) % back.length] : null;
+  // The tour's reminder card promised THIS word for tomorrow (feed/ReminderAsk).
+  const tourWord = getTourWord();
+  const promised = tourWord
+    ? back.find((w) => w.text === tourWord && at - w.savedAt < 2 * 86_400_000)
+    : undefined;
+  const named = promised ?? (back.length > 0 ? back[dayNumber(at) % back.length] : null);
   const firstAt = words.reduce((min, w) => Math.min(min, w.savedAt), Infinity);
   const learned = distinctWords(words)
     .filter(isLearned)

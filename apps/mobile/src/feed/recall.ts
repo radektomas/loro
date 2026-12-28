@@ -447,6 +447,13 @@ export function clearWayTo(plan: RecallPlan, asked: string): RecallPlan {
   return { entries, pauseAts: entries.map((e) => e.pauseAt) };
 }
 
+/** Only the asked word's gap: the tour's "your word is back" video. */
+export function onlyWord(plan: RecallPlan, asked: string | null): RecallPlan {
+  const key = asked === null ? null : normalizeAnswer(asked);
+  const entries = plan.entries.filter((e) => e.kind === 'recall' && normalizeAnswer(e.word.text) === key);
+  return { entries, pauseAts: entries.map((e) => e.pauseAt) };
+}
+
 /**
  * THE SAME CLEAR WAY, FROM A SECOND: a resumed episode opens at the moment
  * the user left it (episodeProgress.ts), and every blank behind that moment

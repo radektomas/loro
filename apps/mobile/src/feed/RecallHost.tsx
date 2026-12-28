@@ -59,6 +59,7 @@ import {
   SEEK_BACK_PAD_S,
   clearWayFrom,
   clearWayTo,
+  onlyWord,
   type BlankEntry,
 } from './recall';
 
@@ -219,6 +220,7 @@ export function RecallHost({
   recallBlanks = true,
   levelBlanks = true,
   maxLevelBlanks,
+  onlyFocusWord = false,
   minLevelBlankAtS,
   focusCueIndex,
   startAtS = 0,
@@ -318,6 +320,8 @@ export function RecallHost({
    * rather than by time.
    */
   maxLevelBlanks?: number;
+  /** Hold on focusWord and nothing else, of either colour. */
+  onlyFocusWord?: boolean;
   /**
    * NO BLUE BLANK BEFORE THIS SECOND. Undefined means core's own rule, which
    * is what the real feed wants.
@@ -669,7 +673,7 @@ export function RecallHost({
     // landing second — see startAtS.
     const cleared =
       focusWord && focusCueIndex === undefined ? clearWayTo(merged, focusWord) : merged;
-    setPlan(clearWayFrom(cleared, startAtS));
+    setPlan(onlyFocusWord ? onlyWord(cleared, focusWord) : clearWayFrom(cleared, startAtS));
     // recallOn is listed even though `planned` already folds it in: with
     // LEVELS_ENABLED on, `planned` is true either way, so arming recall
     // mid-session (or the taste reel flipping recallBlanks per slide) would
@@ -688,6 +692,7 @@ export function RecallHost({
     recallOn,
     levelsOn,
     maxLevelBlanks,
+    onlyFocusWord,
     minLevelBlankAtS,
     scriptedLevelBlankCue,
     scriptedLevelBlankText,

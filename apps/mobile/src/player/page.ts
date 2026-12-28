@@ -75,6 +75,21 @@ const PAGE_TEMPLATE = `<!doctype html>
   var expectId = null;
   var expectSince = 0;
   var EXPECT_MAX_MS = 4000;
+  /**
+   * WARMING: a video loaded ahead of time while another tab is on screen, so
+   * the feed can open on it at once. It is muted, plays just far enough to
+   * buffer, and is paused there. Nothing about it is posted to RN, which
+   * still believes the previous video is loaded. The load that asks for the
+   * same id turns into a play (see cmd 'load'); any other load drops it.
+   */
+  var warm = null;
+  function holdWarm() {
+    if (staleVideo()) return; // the sampler asks again
+    player.pauseVideo();
+    if (warm.ready) return;
+    warm.ready = true;
+    post({ type: 'log', msg: 'warmed ' + warm.id + ' in ' + Math.round(now() - warm.at) + 'ms' });
+  }
   function staleVideo() {
     if (!expectId) return false;
     if (now() - expectSince > EXPECT_MAX_MS) { expectId = null; return false; }
@@ -312,6 +327,10 @@ const PAGE_TEMPLATE = `<!doctype html>
 
   function onState(e) {
     var s = (e && typeof e.data === 'number') ? e.data : -2;
+    if (warm) {
+      if (s === 1) holdWarm();
+      return;
+    }
     post({ type: 'state', state: s });
     if (s === 1) {
       playing = true;
@@ -393,6 +412,11 @@ const PAGE_TEMPLATE = `<!doctype html>
      * emit in the command flips the pill on the tap; if the platform declined,
      * the next read here disagrees and corrects it within 250ms.
      */
+    if (warm) {
+      // No postMuted: it is muted for the warm-up, not by the user.
+      if (player.getPlayerState() === 1) holdWarm();
+      return;
+    }
     postMuted();
     if (staleVideo()) return;
     if (pendingSeek) {
@@ -444,6 +468,18 @@ const PAGE_TEMPLATE = `<!doctype html>
       settlePlay('AbortError (interrupted by pause)');
       if (playerReady) player.pauseVideo();
     } else if (c.cmd === 'load') {
+      var wasWarm = warm;
+      warm = null;
+      if (c.warm && playerReady) {
+        warm = { id: c.videoId, at: now(), ready: false };
+        playing = false; desiredPlay = false; pendingSeek = null;
+        settlePlay('AbortError (warming another video)');
+        expectId = c.videoId; expectSince = now();
+        player.mute();
+        player.loadVideoById(c.videoId, c.start > 0 ? c.start : 0);
+        return;
+      }
+      if (c.warm) return;
       if (playing) openSwapWindow();
       // Reset the model exactly as the web adapter does: the old video's
       // samples say nothing about the new one, and leaving them would let the
@@ -461,7 +497,14 @@ const PAGE_TEMPLATE = `<!doctype html>
       // this one's allowance.
       rateAsserts = 0;
       postAnchor('load');
-      if (c.andPlay) {
+      if (c.andPlay && wasWarm && wasWarm.id === c.videoId) {
+        // Already here and buffered: only the play is left. Sound comes back
+        // with PLAYING, like after any swap (onState).
+        desiredPlay = true;
+        armPlay(c.id, PLAY_TIMEOUT_MS);
+        if (!desiredMuted) player.unMute();
+        player.playVideo();
+      } else if (c.andPlay) {
         desiredPlay = true;
         armPlay(c.id, playerReady ? PLAY_TIMEOUT_MS : BOOT_TIMEOUT_MS);
         // Zero means "no start given" and is passed as an ABSENT argument, not

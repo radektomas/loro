@@ -161,7 +161,7 @@ export type EventName =
   | 'level_banner_opened' // { tier, learned } — the level chip on Words was tapped open
   | 'trip_moment'         // { kind } — Loro told a trip milestone in the feed (feed/tripMoments)
   | 'reminder_permission' // { state, from } — iOS's answer, right after the ask; from = feed | purchase | settings
-  | 'reminder_ask_shown'  // { from, pace? } — our own explainer went up: the feed's (NotificationPrompt) or the post-purchase card (ReminderAsk)
+  | 'reminder_ask_shown'  // { from, pace?, about?: 'tour_word' | 'pace' } — our own explainer went up: the feed's (NotificationPrompt) or the post-purchase card (ReminderAsk)
   | 'feedback_shown'      // { from: 'day0' | 'progress', videos } — "How's Loro so far?" went up (feedback/FeedbackCard.tsx)
   | 'feedback_given'      // { from, mood: 'meh' | 'ok' | 'love' | 'skipped', videos, text? } — read by loro_analytics_app_feedback
   | 'rating_requested'    // { from: 'city' | 'dayDone', stage? | goalDays? } — Apple's rating sheet REQUESTED (platform/rating.ts); Apple decides whether it shows

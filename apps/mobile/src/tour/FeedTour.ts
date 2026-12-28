@@ -7,7 +7,7 @@ import type { Cue, Video, Word } from '@loro/core/types';
 import { usePlayerApi, usePlayerClock, usePlayerStatus } from '../player/PlayerHost';
 import type { FeedWalkthrough } from '../feed/FeedScreen';
 import { returningSurfaces, returnsElsewhere } from '@loro/core/tourWord';
-import { noteTourWordCaught } from '../feed/cardPacer';
+import { noteTourWordAnswered } from '../feed/cardPacer';
 import { track } from '../platform/analytics';
 import { getTourStep, setTourLine, setTourStep, type TourLine, type TourStep } from './tour';
 import { endTourBack, tourBackTarget } from './tourReturn';
@@ -280,13 +280,20 @@ export function useFeedTour(step: TourStep): FeedWalkthrough | undefined {
       blankCues.current.add(cueIndex);
       if (step === 'back') {
         if (kind !== 'recall' || caught !== null) return;
+        // THEIR word, on the video it came back in: any other green gap is
+        // not what Loro promised.
+        const back = tourBackTarget();
+        const video = findVideo(status.loadedVideoId);
+        const asked = back && normalizeSurface(back.word);
+        if (!back || video?.id !== back.videoId) return;
+        if (!video.cues[cueIndex]?.words.some((w) => normalizeSurface(w.text) === asked)) return;
         setCaught(correct);
         track('tour_back', { outcome: correct ? 'right' : 'wrong' });
         if (advanceTimer.current) clearTimeout(advanceTimer.current);
         advanceTimer.current = setTimeout(() => {
           if (getTourStep() !== 'back') return; // Skip, meanwhile
           setTourStep('done');
-          if (correct) noteTourWordCaught();
+          noteTourWordAnswered({ word: back.word, correct });
         }, AFTER_BACK_MS);
         return;
       }
@@ -295,7 +302,7 @@ export function useFeedTour(step: TourStep): FeedWalkthrough | undefined {
       if (advanceTimer.current) clearTimeout(advanceTimer.current);
       advanceTimer.current = setTimeout(() => setTourStep('save'), AFTER_BLANK_MS);
     },
-    [step, caught]
+    [step, caught, status.loadedVideoId]
   );
 
   const onWordSaved = useCallback(() => {
@@ -370,6 +377,9 @@ export function useFeedTour(step: TourStep): FeedWalkthrough | undefined {
             // Until a word is saved: a second gap would hold the clip while
             // Loro is saying "I'll stop on a word for you".
             oneBlueGap: step === 'blank' || step === 'save',
+            // Their word is the point of this video, and the reminder card
+            // follows the answer: no other gap may hold under it.
+            onlyLandingWord: step === 'back',
             onBlankResolved,
             onWordSaved,
           }

@@ -23,9 +23,9 @@ import { isReminderAskDue } from './reminderAskBus';
  *   - for anything but the reminder: the reminder is not still waiting. It
  *     goes first; it is the one that brings them back tomorrow.
  *
- * ONE EXCEPTION (2026-12-27): someone who just typed their own word back in
- * the tour gets the reminder ask there and then, while "your words come back"
- * is something they have seen. See noteTourWordCaught.
+ * ONE EXCEPTION (2026-12-27): someone who just answered their own word in the
+ * tour, right or wrong, gets the reminder ask there and then, and the card is
+ * about that word. See noteTourWordAnswered.
  *
  * COUNTED IN VIDEOS, NOT SECONDS. A video reached is the user doing the thing
  * they came for; a clock would pop a card on someone still on the first clip.
@@ -44,7 +44,9 @@ let lastTourVideo = Number.NEGATIVE_INFINITY;
 let lastClosedVideo = Number.NEGATIVE_INFINITY;
 let obscured = false;
 let held = false;
-let wordCaught = false;
+/** The word the tour just brought back, until the reminder card takes it. */
+export type TourWordAnswer = { word: string; correct: boolean };
+let tourAnswer: TourWordAnswer | null = null;
 
 const listeners = new Set<() => void>();
 function changed(): void {
@@ -77,24 +79,30 @@ export function noteCardObscured(next: boolean): void {
 
 export function cardSlotFree(who: CardAsk): boolean {
   if (held || obscured || isTouring()) return false;
-  if (who === 'reminder' && wordCaught) return true;
+  if (who === 'reminder' && tourAnswer) return true;
   if (videos - lastTourVideo < AFTER_TOUR_VIDEOS) return false;
   if (videos - lastClosedVideo < GAP_VIDEOS) return false;
   if (who !== 'reminder' && isReminderAskDue()) return false;
   return true;
 }
 
-/** The tour's last beat was answered right, and the tour is over. */
-export function noteTourWordCaught(): void {
-  wordCaught = true;
+/** The tour's last beat was answered, and the tour is over. */
+export function noteTourWordAnswered(answer: TourWordAnswer): void {
+  tourAnswer = answer;
   changed();
+}
+
+/** For the reminder card, as it opens: what to be about. Clears it. */
+export function takeTourWordAnswer(): TourWordAnswer | null {
+  const answer = tourAnswer;
+  tourAnswer = null;
+  return answer;
 }
 
 /** Take the slot for an ask whose opening is async (the reminder checks iOS
     first). False: not now, try on the next change. */
 export function claimCardSlot(who: CardAsk): boolean {
   if (!cardSlotFree(who)) return false;
-  if (who === 'reminder') wordCaught = false;
   held = true;
   return true;
 }

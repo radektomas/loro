@@ -15,7 +15,9 @@ import {
 } from '../platform/notifications';
 import { getPlan } from '../progress/plan';
 import { isReminderAskDue, subscribeToReminderAsk, takeReminderAskDue } from './reminderAskBus';
-import { claimCardSlot, releaseCardSlot, subscribeToCardSlot } from './cardPacer';
+import { claimCardSlot, releaseCardSlot, subscribeToCardSlot, takeTourWordAnswer } from './cardPacer';
+import { storage } from '@loro/core/storage';
+import { cleanWord } from '@loro/core/dictionary';
 
 /**
  * "YOU SAID EVERY DAY. WANT A NUDGE?" — the reminder ask, right after a
@@ -35,8 +37,8 @@ import { claimCardSlot, releaseCardSlot, subscribeToCardSlot } from './cardPacer
  * reaction below pauses anything that starts while open.
  *
  * NOT THE SECOND THE TOUR ENDS (2026-12-07): it waits for a free slot in
- * cardPacer.ts, right after the tour's word is typed back or else two videos
- * after the walkthrough, and it goes before the
+ * cardPacer.ts, right after the tour's word is answered (and then the card is
+ * about that word: Radek, 2026-12-28) or else two videos after the walkthrough, and it goes before the
  * feedback and widget cards.
  */
 const TIMES = [
@@ -53,16 +55,42 @@ function paceLine(): string | null {
   return plan.paceLabel ? `You said ${plan.paceLabel}.` : null;
 }
 
+type Copy = { eyebrow: string | null; title: string; body: string; meaning: string | null };
+
+function buildCopy(answer: { word: string; correct: boolean } | null): Copy {
+  const trial = trialReminderPending();
+  if (!answer) {
+    return {
+      eyebrow: paceLine(),
+      title: 'Want Loro to nudge you?',
+      body: `One short reminder a day when your words are ready${trial ? ', and one 2 days before your trial ends.' : '.'}`,
+      meaning: null,
+    };
+  }
+  const word = cleanWord(answer.word);
+  const saved = storage.getSavedWords().find((w) => w.text === answer.word);
+  return {
+    eyebrow: answer.correct ? 'You caught it!' : 'Not yet, and that’s fine',
+    title: `“${word}” comes back tomorrow`,
+    body: `Want Loro to nudge you when it does?${trial ? ' He’ll also remind you 2 days before your trial ends.' : ''}`,
+    meaning: saved?.translation ? `${word} = ${saved.translation}` : null,
+  };
+}
+
 export function ReminderAsk({ onObscurePlayer }: { onObscurePlayer: (obscured: boolean) => void }) {
   const api = usePlayerApi();
   const { isPlaying } = usePlayerClock();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pick, setPick] = useState<number>(TIMES.length - 1); // Evening; show() re-reads the saved time
-  const [copy, setCopy] = useState<{ pace: string | null; trial: boolean }>({ pace: null, trial: false });
+  const [copy, setCopy] = useState<Copy | null>(null);
 
   const show = useCallback(async (preview: boolean) => {
-    if (!preview && !(await canAskForPermission())) {
+    const answer = takeTourWordAnswer();
+    // In dev the tour's card always shows: a test phone has answered iOS's
+    // one prompt long ago, and Allow then just closes.
+    const force = preview || (__DEV__ && answer !== null);
+    if (!force && !(await canAskForPermission())) {
       releaseCardSlot();
       return;
     }
@@ -70,8 +98,8 @@ export function ReminderAsk({ onObscurePlayer }: { onObscurePlayer: (obscured: b
     const prefs = getPrefs();
     const saved = TIMES.findIndex((t) => t.hour === prefs.hour && t.minute === prefs.minute);
     setPick(saved >= 0 ? saved : TIMES.length - 1);
-    setCopy({ pace: paceLine(), trial: trialReminderPending() });
-    track('reminder_ask_shown', { from: 'purchase', pace: getPlan().pace });
+    setCopy(buildCopy(answer));
+    track('reminder_ask_shown', { from: 'purchase', pace: getPlan().pace, about: answer ? 'tour_word' : 'pace' });
     setOpen(true);
   }, []);
 
@@ -118,7 +146,7 @@ export function ReminderAsk({ onObscurePlayer }: { onObscurePlayer: (obscured: b
     [open, hold]
   );
 
-  if (!open) return null;
+  if (!open || !copy) return null;
 
   const close = () => {
     setOpen(false);
@@ -154,17 +182,21 @@ export function ReminderAsk({ onObscurePlayer }: { onObscurePlayer: (obscured: b
             accessibilityRole="image"
             accessibilityLabel="Loro the parrot"
           />
-          {copy.pace && (
+          {copy.eyebrow && (
             <Animated.Text entering={FadeIn.delay(120).duration(360)} style={styles.eyebrow}>
-              {copy.pace}
+              {copy.eyebrow}
             </Animated.Text>
           )}
           <Animated.Text entering={FadeIn.delay(160).duration(360)} style={styles.title}>
-            Want Loro to nudge you?
+            {copy.title}
           </Animated.Text>
+          {copy.meaning && (
+            <Animated.Text entering={FadeIn.delay(190).duration(360)} style={styles.meaning}>
+              {copy.meaning}
+            </Animated.Text>
+          )}
           <Animated.Text entering={FadeIn.delay(220).duration(360)} style={styles.body}>
-            One short reminder a day when your words are ready
-            {copy.trial ? ', and one 2 days before your trial ends.' : '.'}
+            {copy.body}
           </Animated.Text>
 
           <Animated.View entering={FadeIn.delay(380).duration(320)} style={styles.times}>
@@ -241,6 +273,7 @@ const styles = StyleSheet.create({
   art: { height: 96, marginBottom: 12, width: 64 },
   eyebrow: { color: MINT, fontSize: 14, fontWeight: '800', textAlign: 'center' },
   title: { color: INK, fontSize: 22, fontWeight: '900', letterSpacing: -0.4, marginTop: 4, textAlign: 'center' },
+  meaning: { color: MINT, fontSize: 15, fontWeight: '700', marginTop: 6, textAlign: 'center' },
   body: { color: 'rgba(242,245,243,0.65)', fontSize: 15, lineHeight: 21, marginTop: 8, textAlign: 'center' },
 
   times: { alignSelf: 'stretch', flexDirection: 'row', gap: 8, marginTop: 20 },
