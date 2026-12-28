@@ -1,6 +1,7 @@
 // See the note in staticVideos.ts on the import attribute.
 import collectionData from '../../../../data/collections.json' with { type: 'json' };
 import type { Video } from '../types.ts';
+import { splitEpisode, type PartCut } from '../episodeParts.ts';
 import { mapEmbedEntries } from './embedVideos.ts';
 
 /**
@@ -12,7 +13,13 @@ import { mapEmbedEntries } from './embedVideos.ts';
  * and merged by FeedScreen, an episode is only ever seen by a build that
  * can shelve it. publish-catalog keeps leaving this file out. Adding an
  * episode therefore means a new build, which is the trade.
+ *
+ * An entry with `parts` is one long episode: it becomes one Video per part
+ * here (core/episodeParts.ts), so nothing downstream sees the whole.
  */
-export const collectionVideos: Video[] = mapEmbedEntries(
-  collectionData as unknown as Parameters<typeof mapEmbedEntries>[0]
-);
+type ShelfEntry = Parameters<typeof mapEmbedEntries>[0][number] & { startAt?: number; parts?: PartCut[] };
+
+export const collectionVideos: Video[] = (collectionData as unknown as ShelfEntry[]).flatMap((entry) => {
+  const [video] = mapEmbedEntries([entry]);
+  return entry.parts ? splitEpisode(video, entry.parts, entry.startAt) : [video];
+});

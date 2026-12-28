@@ -1,11 +1,11 @@
 import type { SavedWord } from '@loro/core/types';
 import { storage } from '@loro/core/storage';
-import { getCatalog } from '@loro/core/catalog';
 import { pickFirstBlankTarget, pickReviewTarget, spokenSurfaces, spokenSurfacesCached } from '@loro/core/occurrences';
 import { distinctWords, dueInVideos, readyWords } from '@loro/core/progress';
 import { onLearnedFace } from './wordLearned';
 import { normalizeSurface } from '@loro/core/dictionary';
 import { track } from '../platform/analytics';
+import { allVideos } from './allVideos';
 import { getPlan } from '../progress/plan';
 import { enableRecallForSession } from './recall';
 import { startReviewSession } from './reviewSession';
@@ -54,11 +54,11 @@ export type ReviewLaunch = {
  * YOUR WORDS IN TODAY'S VIDEOS — due, opened by the path, said in a video;
  * fresh saves included (core dueInVideos). The Words tab's Loro bubble, its
  * tab-bar pill and launchReview below all read this, so the number a door
- * promises is the number it can land on. The reels catalog only, like the
- * landing search: a Peppa-only word cannot be landed on from here.
+ * promises is the number it can land on. Reels and
+ * shows both, like the landing search (allVideos.ts).
  */
 export function wordsInVideos(now: number = Date.now()): SavedWord[] {
-  return dueInVideos(storage.getSavedWords(), spokenSurfacesCached(getCatalog()), now);
+  return dueInVideos(storage.getSavedWords(), spokenSurfacesCached(allVideos()), now);
 }
 
 export function launchReview(source: ReviewSource): ReviewLaunch {
@@ -68,7 +68,7 @@ export function launchReview(source: ReviewSource): ReviewLaunch {
   // since 2026-11-24 — the feed asks them without training (core srs).
   const due = wordsInVideos(at);
   const found =
-    due.length > 0 ? pickFirstBlankTarget(getCatalog(), due, all, { now: at }) : null;
+    due.length > 0 ? pickFirstBlankTarget(allVideos(), due, all, { now: at }) : null;
 
   if (found) {
     requestReviewTarget({
@@ -137,7 +137,7 @@ export function launchPracticeLearned(
   source: ReviewSource,
   size: number = getPlan().wordsPerDay
 ): ReviewLaunch & { count: number } {
-  const catalog = getCatalog();
+  const catalog = allVideos();
   const spoken = spokenSurfaces(catalog);
   const picked = distinctWords(storage.getSavedWords())
     .filter((w) => onLearnedFace(w) && spoken.has(normalizeSurface(w.text)))
@@ -191,7 +191,7 @@ export function launchReviewOfWord(
   storage.reviewNow(word.text, word.videoId);
   const all = storage.getSavedWords();
   const at = Date.now();
-  const target = pickReviewTarget(getCatalog(), word, all, {
+  const target = pickReviewTarget(allVideos(), word, all, {
     now: at,
     preferVideoId: opts.preferVideoId,
   });

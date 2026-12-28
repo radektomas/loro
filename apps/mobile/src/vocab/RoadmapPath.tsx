@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { cleanWord } from '@loro/core/dictionary';
+import { allVideos } from '../feed/allVideos';
 import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, Defs, G, Line, LinearGradient, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
 import type { SavedWord } from '@loro/core/types';
@@ -12,7 +13,6 @@ import { requestPostcard } from '../share/postcardBus';
 import { storage } from '@loro/core/storage';
 import { KNOWN_BOX } from '@loro/core/srs';
 import { whereItIs } from './whereItIs';
-import { getCatalog } from '@loro/core/catalog';
 import { spokenSurfacesCached } from '@loro/core/occurrences';
 
 /** The last city the Words tab celebrated arriving in (CityArrival). */
@@ -1068,7 +1068,7 @@ function Row({
         ? word.translation
         : null;
   const where =
-    status === 'open' && now !== undefined ? whereItIs(word, now, spokenSurfacesCached(getCatalog())) : null;
+    status === 'open' && now !== undefined ? whereItIs(word, now, spokenSurfacesCached(allVideos())) : null;
   const a11y =
     status === 'locked'
       ? `${cleanWord(word.text)}. Waiting.`

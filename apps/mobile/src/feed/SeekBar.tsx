@@ -74,9 +74,12 @@ const SEEK_SETTLE_EPSILON_S = 1.2;
 
 export function SeekBar({
   cues,
+  clip,
   active,
 }: {
   cues: Video['cues'];
+  /** A part of a long episode: the bar is that part, not the whole video. */
+  clip?: Video['clip'];
   /** The slide is on screen AND owns the player — same gate as Karaoke's. */
   active: boolean;
 }) {
@@ -85,7 +88,8 @@ export function SeekBar({
   const held = useHeldBlank();
   const noteSeek = useNoteSeek();
 
-  const span = cues.length > 0 ? cues[cues.length - 1].end : 0;
+  const from0 = clip?.start ?? 0;
+  const span = cues.length > 0 ? (clip?.end ?? cues[cues.length - 1].end) - from0 : 0;
 
   /** Track width, measured — the fill and the knob are positioned in pixels
       because a percentage width cannot be written from a worklet's number
@@ -117,7 +121,7 @@ export function SeekBar({
         seekUntil.value = 0;
       }
     }
-    frac.value = Math.min(1, Math.max(0, t / span));
+    frac.value = Math.min(1, Math.max(0, (t - from0) / span));
   }, false);
 
   useEffect(() => {
@@ -125,7 +129,7 @@ export function SeekBar({
   }, [active, span, frame]);
 
   const seekTo = (from: number, target: number) => {
-    const to = Math.min(Math.max(0, target), Math.max(0, span - SEEK_TAIL_PAD_S));
+    const to = Math.min(Math.max(from0, target), from0 + Math.max(0, span - SEEK_TAIL_PAD_S));
     // The report goes FIRST: the skipped-blank mask must be set before the
     // player can land, or the hold could engage on a blank mid-jump.
     noteSeek(from, to);
@@ -148,7 +152,7 @@ export function SeekBar({
         : isPlaying.value
           ? anchorTime.value + ((Date.now() - anchorAt.value) / 1000) * rate.value
           : anchorTime.value;
-    const target = f * span;
+    const target = from0 + f * span;
     seekTarget.value = target;
     seekUntil.value = Date.now() + SEEK_SETTLE_MS;
     runOnJS(seekTo)(from, target);

@@ -216,7 +216,7 @@ function TopicsSection() {
   };
   return (
     <View style={styles.section}>
-      <SectionTitle>Your feed</SectionTitle>
+      <SectionTitle>Your reels</SectionTitle>
       <View style={styles.card}>
         <Text style={styles.notifTitle}>What you love watching</Text>
         {/* One sentence whatever is picked: a line that swapped wording on the
@@ -579,7 +579,7 @@ export function ProgressScreen({
               accessibilityRole="button"
               style={({ pressed }) => [styles.cta, pressed && styles.pressed]}
             >
-              <Text style={styles.ctaText}>Go to the feed</Text>
+              <Text style={styles.ctaText}>Start watching</Text>
             </Pressable>
           </View>
         ) : (

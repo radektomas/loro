@@ -115,6 +115,21 @@ export type Video = {
   /** An episode's own name ("El loro Polly"), for the episode picker. Reels
       have none — the author line is their label. */
   title?: string;
+  /**
+   * This entry plays one stretch of its YouTube video: a part of a long
+   * episode (core/episodeParts.ts). Seconds are the source video's, like the
+   * cues'; durationSeconds is the part's own length.
+   */
+  clip?: {
+    episodeId: string;
+    /** 1-based. */
+    part: number;
+    of: number;
+    start: number;
+    end: number;
+    /** What the next part answers. */
+    next?: string;
+  };
 };
 
 /**

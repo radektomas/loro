@@ -8,7 +8,7 @@ import type {
 import {
   BOX_INTERVALS_MS,
   demoteLegacyLevelFill,
-  grade,
+  gradeCopies,
   trainWord,
   normalizeAnswer,
   initialSrs,
@@ -1196,8 +1196,9 @@ export const storage = {
       (w) => w.text === text && w.videoId === videoId
     );
     if (!target) return { word: null, ok: false };
-    const graded = grade(target, wasCorrect);
-    const next = words.map((w) => (w === target ? graded : w));
+    const changed = gradeCopies(words, target, wasCorrect);
+    const next = words.map((w, i) => changed.get(i) ?? w);
+    const graded = next[words.indexOf(target)];
     const ok = writeJSON(KEYS.savedWords, next);
     // A completed recall session = the grading that empties the due queue
     // (the graded word reschedules into the future either way). Feeds the
@@ -1214,7 +1215,7 @@ export const storage = {
     if (ok && wasCorrect) noteCorrectToday(Date.now());
     if (ok) {
       emitWordsChanged();
-      enqueue('upsert', text, videoId);
+      for (const w of changed.values()) enqueue('upsert', w.text, w.videoId);
       scheduleProgressPush(); // a correct recall may have earned the day
     }
     return { word: graded, ok };

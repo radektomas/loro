@@ -1,3 +1,4 @@
+import type { Video } from '@loro/core/types';
 import { storageDriver } from '../platform/storage';
 
 /**
@@ -62,7 +63,9 @@ function save(store: Store): void {
   storageDriver.local.setItem(KEY, JSON.stringify(store));
 }
 
-export type EpisodeRef = { id: string; durationSeconds?: number };
+/** A part of a long episode (core/episodeParts.ts) keeps its position from the
+    part's own start; the player's clock is the whole video's. */
+export type EpisodeRef = { id: string; durationSeconds?: number; clip?: Video['clip'] };
 
 /**
  * Note the clock. Called every few seconds while an episode plays and once
@@ -72,6 +75,11 @@ export type EpisodeRef = { id: string; durationSeconds?: number };
  */
 export function noteEpisodePosition(shelf: string, video: EpisodeRef, seconds: number): void {
   if (!Number.isFinite(seconds) || seconds < 0) return;
+  if (video.clip) {
+    // Between two parts the clock can still be on the other one.
+    if (seconds < video.clip.start - 2 || seconds > video.clip.end + 3) return;
+    seconds = Math.max(0, seconds - video.clip.start);
+  }
   const store = load();
   const prev = store.videos[video.id];
   const len = (video.durationSeconds ?? 0) > 0 ? (video.durationSeconds as number) : (prev?.len ?? 0);
@@ -115,7 +123,18 @@ export function resumeSecondsFor(video: EpisodeRef): number {
   if (!entry || entry.at < RESUME_MIN_S) return 0;
   const len = (video.durationSeconds ?? 0) > 0 ? (video.durationSeconds as number) : entry.len;
   if (len > 0 && entry.at / len >= WATCHED_SHARE) return 0;
-  return Math.floor(entry.at);
+  return Math.floor(entry.at + (video.clip?.start ?? 0));
+}
+
+/** Whichever of these was on screen last, on any shelf. */
+export function latestWatched<V extends EpisodeRef>(videos: readonly V[]): V | null {
+  const store = load().videos;
+  let best: V | null = null;
+  for (const v of videos) {
+    const at = store[v.id]?.updatedAt;
+    if (at !== undefined && (best === null || at > store[best.id].updatedAt)) best = v;
+  }
+  return best;
 }
 
 /** The episode a shelf was last on, to land there on the way in. */

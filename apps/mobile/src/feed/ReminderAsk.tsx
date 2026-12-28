@@ -77,7 +77,15 @@ function buildCopy(answer: { word: string; correct: boolean } | null): Copy {
   };
 }
 
-export function ReminderAsk({ onObscurePlayer }: { onObscurePlayer: (obscured: boolean) => void }) {
+export function ReminderAsk({
+  onObscurePlayer,
+  resume,
+}: {
+  onObscurePlayer: (obscured: boolean) => void;
+  /** A video is on screen to go back to. On Home there is none: playing one
+      there would be sound with no picture. */
+  resume: boolean;
+}) {
   const api = usePlayerApi();
   const { isPlaying } = usePlayerClock();
   const [open, setOpen] = useState(false);
@@ -151,7 +159,7 @@ export function ReminderAsk({ onObscurePlayer }: { onObscurePlayer: (obscured: b
   const close = () => {
     setOpen(false);
     setBusy(false);
-    api.play();
+    if (resume) api.play();
   };
 
   const allow = () => {

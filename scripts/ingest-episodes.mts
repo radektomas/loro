@@ -54,7 +54,7 @@ import { fetchCaptions, CAPTION_FETCH_DELAY_MS } from './lib/captionFetch.mts';
 import type { EmbedEntry } from './lib/catalog.mts';
 import { REPO_ROOT, requireEnv } from './lib/env.mts';
 import { estimateLevel } from './lib/estimateLevel.mts';
-import { glossWords, translateCues } from './lib/glossCues.mts';
+import { glossWords, setTargetLangs, setChatCache, translateCues } from './lib/glossCues.mts';
 import {
   groupIntoCues,
   json3ToWords,
@@ -69,7 +69,7 @@ import {
   setBudget,
   spentUsd,
 } from './lib/openaiCost.mts';
-import { RepairRejected, repairWords, type RepairResult } from './lib/repairWords.mts';
+import { RepairRejected, repairWords, splitGlued, type RepairResult } from './lib/repairWords.mts';
 import { listVideos, parseIsoDuration, sleep } from './lib/youtube.mts';
 import { expandNumeralTokens } from '../packages/core/src/numerals.ts';
 
@@ -93,10 +93,18 @@ const MAX_CUE_SECONDS = 4.2;
  * from the SAME channel: one punctuated, two not. Below this share of
  * sentence-terminated cues the track is the old tier and is not "on point".
  */
-const MIN_PUNCTUATED_CUE_SHARE = 0.5;
+const DEFAULT_PUNCTUATED_CUE_SHARE = 0.5;
+/** `--min-punctuated 0.4`: for a transcript a person has READ and found
+ *  punctuated, whose sentences are simply longer than a cue (a courtroom). */
+let MIN_PUNCTUATED_CUE_SHARE = DEFAULT_PUNCTUATED_CUE_SHARE;
 const SENTENCE_END = /[.!?…]["»”']?$/;
 
-type EpisodeEntry = EmbedEntry & { collection: string };
+type EpisodeEntry = EmbedEntry & {
+  collection: string;
+  /** See core/episodeParts.ts. */
+  startAt?: number;
+  parts?: { end: number; next?: string }[];
+};
 
 type Options = {
   ids: string[];
@@ -111,7 +119,7 @@ function usage(msg?: string): never {
   if (msg) console.error(`\n${msg}`);
   console.error(
     '\nUsage: npm run ingest-episodes -- --collection <id> --ids a,b,c ' +
-      '[--budget-usd 1] [--dry-run] [--repair-only] [--no-repair]\n' +
+      '[--budget-usd 1] [--langs en] [--dry-run] [--repair-only] [--no-repair]\n' +
       `Collections: ${COLLECTIONS.filter((c) => c.id !== REELS)
         .map((c) => c.id)
         .join(', ')}\n`
@@ -144,6 +152,15 @@ function parseArgs(argv: string[]): Options {
         o.budgetUsd = v;
         break;
       }
+      case '--min-punctuated': {
+        const v = Number(next());
+        if (!(v > 0 && v <= 1)) usage('--min-punctuated needs a share, 0 to 1');
+        MIN_PUNCTUATED_CUE_SHARE = v;
+        break;
+      }
+      case '--langs':
+        setTargetLangs(next().split(',').map((s) => s.trim()));
+        break;
       case '--dry-run':
         o.dryRun = true;
         break;
@@ -225,6 +242,7 @@ const isStub = (e: EpisodeEntry): boolean => Object.keys(e.dictionary ?? {}).len
 const TITLE_SEPARATOR = /\s+[-–—|]\s+|\s*[\p{Extended_Pictographic}\uFE0F]+\s*/u;
 const NOT_A_TITLE = [
   /^peppa pig(\s|$)/i, /peppa pig\s*(español|espa[nñ]ol|latino|castellano)/i,
+  /^bob esponja( en espa[nñ]ol)?$/i, /nickelodeon/i,
   /discovery kids/i, /canal oficial/i, /dibujos animados/i, /para ni[nñ]os/i,
   /episodios? completos?/i, /cap[ií]tulos? completos?/i, /^español( latino)?$/i,
 ];
@@ -355,6 +373,7 @@ async function main(): Promise<void> {
   if (!options.dryRun) requireEnv('OPENAI_API_KEY');
   setBudget(options.budgetUsd);
   mkdirSync(REVIEW_DIR, { recursive: true });
+  setChatCache(path.join(REVIEW_DIR, 'cache'));
 
   console.log(
     `\ningest-episodes → ${options.collection}  (${options.ids.length} id(s), ` +
@@ -410,7 +429,7 @@ async function main(): Promise<void> {
       const { json3, track } = await fetchCaptions(id);
       // Same path as json3ToCues(), kept in two steps so a repaired word
       // list can be re-chunked with the identical chunker.
-      let words: CueWord[] = expandNumeralTokens(json3ToWords(json3));
+      let words: CueWord[] = splitGlued(expandNumeralTokens(json3ToWords(json3)));
       let cues = groupIntoCues(words);
       let audit = auditCues(cues);
       const describe = (a: Audit) =>
@@ -513,7 +532,8 @@ async function main(): Promise<void> {
       };
 
       const existing = entries.findIndex((e) => e.id === id);
-      if (existing >= 0) entries[existing] = entry;
+      // The cut points are chosen by hand and outlive a re-ingest.
+      if (existing >= 0) entries[existing] = { ...entry, ...(entries[existing].parts ? { startAt: entries[existing].startAt, parts: entries[existing].parts } : {}) };
       else entries.push(entry);
       saveCollections(entries);
       writeFileSync(path.join(REVIEW_DIR, `${id}.txt`), transcriptFor(id, title, cues, repair));

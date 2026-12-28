@@ -133,6 +133,7 @@ export type EventName =
   | 'tour_back'            // { outcome: right|wrong|swiped|not_loaded|no_video } — did the tour's saved word come back
   // the app itself
   | 'video_watched'
+  | 'episode_finished'    // { videoId, part, of, right, asked } — an episode, or a part of one, watched to its end
   // THE LOOP (2026-09-07). Until this update the log stopped at
   // video_watched: nothing recorded a word being saved, a blank being
   // answered, a review being started or a reminder being tapped, so the

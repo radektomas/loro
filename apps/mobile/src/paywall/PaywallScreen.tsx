@@ -551,7 +551,7 @@ function PageDots({ page }: { page: 1 | 2 | 3 }) {
 /** Videos the user can actually watch: the catalog plus the bundled shelves,
     rounded DOWN to the ten. Counted, like wordCount, never typed. */
 function videoCount(): number {
-  return Math.floor((getCatalog().length + collectionVideos.length) / 10) * 10;
+  return Math.floor((getCatalog().length + new Set(collectionVideos.map((v) => v.youtubeId)).size) / 10) * 10;
 }
 
 /** Down to a round figure for a headline: thousands from 1,000 up,

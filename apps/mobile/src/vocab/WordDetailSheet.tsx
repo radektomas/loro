@@ -16,8 +16,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { SavedWord, Video } from '@loro/core/types';
-import { getCatalog } from '@loro/core/catalog';
-import { collectionVideos } from '@loro/core/catalog/collectionVideos';
+import { allVideos } from '../feed/allVideos';
 import { cleanWord, normalizeSurface } from '@loro/core/dictionary';
 import {
   EXPLANATION_LANGS,
@@ -131,7 +130,7 @@ export function WordDetailSheet({
   /** The word's catalog record, for the saved sentence and the explanation. */
   const derived = useMemo(() => {
     // Reels AND the shelves: a word saved from Peppa is said in Peppa.
-    const catalog = [...getCatalog(), ...collectionVideos];
+    const catalog = allVideos();
     const sourceVideo = catalog.find((v) => v.id === word.videoId) ?? null;
     return { catalog, sourceVideo };
   }, [word]);
@@ -165,7 +164,7 @@ export function WordDetailSheet({
     if (!saved) return { saved, step: null as LearnStep | null, line: 'You knew it in a video ✓', locked: false };
     const step = learnStep(word.text, all) ?? 0;
     const locked = step !== 'learned' && isLocked(word, all);
-    const where = whereItIs(word, Date.now(), spokenSurfacesCached(getCatalog()));
+    const where = whereItIs(word, Date.now(), spokenSurfacesCached(allVideos()));
     const line = locked
       ? 'Waiting on your road. It opens as you learn the words before it.'
       : step === 'learned'

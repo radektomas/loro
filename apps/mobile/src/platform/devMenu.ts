@@ -288,7 +288,7 @@ export function installDevMenu(): void {
         done at A1, the tour armed, straight into the feed. Destroys this
         device's progress — it is the point. */
     {
-      name: 'Loro · ★ Walkthrough as a brand-new user (wipes progress)',
+      name: 'Loro · ★ Home as a brand-new user (wipes progress)',
       run: async () => {
         // Signed out FIRST: a signed-in device would hydrate the account's
         // words straight back down after the wipe (storage followsAuth).
@@ -303,16 +303,7 @@ export function installDevMenu(): void {
         storage.setStartLevel('A1');
         devRestartTour();
         setDevPaywallForced(false);
-        console.log('[loro:dev] wiped loro.* — fresh account, walkthrough armed');
-        DevSettings.reload();
-      },
-    },
-    {
-      name: 'Loro · ★ Walkthrough: run it again',
-      run: () => {
-        devRestartTour();
-        setDevPaywallForced(false);
-        storageDriver.local.removeItem(DEV_ARRIVAL_WALL_KEY);
+        console.log('[loro:dev] wiped loro.* — fresh account');
         DevSettings.reload();
       },
     },

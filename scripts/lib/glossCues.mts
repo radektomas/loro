@@ -1,6 +1,9 @@
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { normalizeSurface } from '../../packages/core/src/dictionary.ts';
 import { requireEnv } from './env.mts';
-import { charge } from './openaiCost.mts';
+import { assertAffordable, charge } from './openaiCost.mts';
 import type { CueOut } from './json3ToCues.mts';
 
 /**
@@ -16,14 +19,77 @@ import type { CueOut } from './json3ToCues.mts';
  * step for embeds.
  */
 
-const TARGET_LANGS: Record<string, string> = {
+const ALL_LANGS: Record<string, string> = {
   en: 'English',
   cs: 'Czech',
   de: 'German',
   fr: 'French',
 };
+let TARGET_LANGS: Record<string, string> = ALL_LANGS;
+
+/**
+ * Ask for fewer languages. The show shelves are iPhone-only and that app only
+ * ever shows English, while the other three are most of every paid reply
+ * (2026-12-28). A language left out is absent, never '', so the app's
+ * `translations[language] ?? translations.en` still lands on English.
+ */
+export function setTargetLangs(codes: readonly string[]): void {
+  const picked = codes.filter((c) => c in ALL_LANGS);
+  if (picked.length !== codes.length || !picked.includes('en')) {
+    throw new Error(`languages must include en and be among ${Object.keys(ALL_LANGS).join(', ')}`);
+  }
+  TARGET_LANGS = Object.fromEntries(picked.map((c) => [c, ALL_LANGS[c]]));
+}
+
+/** The worked example in the gloss prompt. */
+const GIRLFRIEND: Record<string, string> = { en: 'girlfriend', cs: 'přítelkyně', de: 'Freundin', fr: 'copine' };
 
 const OPENAI_MODEL = 'gpt-4o';
+
+/**
+ * LONG EPISODES GO IN PIECES (2026-12-28). A reply is capped at 16k tokens,
+ * and a 25-minute Caso Cerrado asked for in one call came back cut off
+ * mid-string: paid for, unusable. Anything that fits one piece is asked
+ * exactly as before.
+ */
+export const TRANSLATE_CHUNK_CUES = 110;
+/** Past that, pieces this small: ~100 lines mostly came back with lines
+ * missing and were paid for twice, ~50 sometimes, 24 never. */
+const TRANSLATE_PIECE_CUES = 30;
+export const GLOSS_CHUNK_WORDS = 160;
+const PARALLEL = 4;
+/** Halve all the way down: one line on its own cannot be merged or shifted. */
+const MIN_SPLIT_CUES = 1;
+
+/** Run `fn` over the items, PARALLEL at a time, results in order. */
+export async function inParallel<T, R>(items: readonly T[], fn: (item: T, i: number) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(PARALLEL, items.length) }, async () => {
+      while (next < items.length) {
+        const i = next++;
+        out[i] = await fn(items[i], i);
+      }
+    })
+  );
+  return out;
+}
+
+export function chunk<T>(items: readonly T[], size: number): T[][] {
+  const n = Math.ceil(items.length / size);
+  // Even pieces, so the last one is never three lonely lines without context.
+  return Array.from({ length: n }, (_, i) =>
+    items.slice(Math.floor((items.length * i) / n), Math.floor((items.length * (i + 1)) / n))
+  );
+}
+
+/** Where answers are kept, so a run that dies half way is not paid for twice. */
+let cacheDir: string | null = null;
+export function setChatCache(dir: string | null): void {
+  cacheDir = dir;
+  if (dir) mkdirSync(dir, { recursive: true });
+}
 
 /**
  * One JSON-mode chat call, metered. Exported (2026-09-21) so the episode
@@ -33,8 +99,16 @@ const OPENAI_MODEL = 'gpt-4o';
  */
 export async function chatJson(
   prompt: string,
-  model: string = OPENAI_MODEL
+  model: string = OPENAI_MODEL,
+  opts: { fresh?: boolean } = {}
 ): Promise<Record<string, unknown>> {
+  const cached = cacheDir
+    ? path.join(cacheDir, createHash('sha256').update(model + '\n' + prompt).digest('hex').slice(0, 24) + '.json')
+    : null;
+  if (cached && !opts.fresh && existsSync(cached)) {
+    return JSON.parse(readFileSync(cached, 'utf8')) as Record<string, unknown>;
+  }
+  assertAffordable();
   const key = requireEnv('OPENAI_API_KEY');
   const res = await fetch('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
@@ -62,7 +136,9 @@ export async function chatJson(
   let text = (data.choices?.[0]?.message?.content ?? '').trim();
   // Belt-and-braces fence stripping, same as transcribe.py.
   text = text.replace(/^```(?:json)?|```$/gm, '').trim();
-  return JSON.parse(text) as Record<string, unknown>;
+  const parsed = JSON.parse(text) as Record<string, unknown>;
+  if (cached) writeFileSync(cached, text);
+  return parsed;
 }
 
 const langsList = (): string =>
@@ -76,6 +152,10 @@ export async function translateCues(
   videoName: string
 ): Promise<void> {
   if (cues.length === 0) return;
+  if (cues.length > TRANSLATE_CHUNK_CUES) {
+    await inParallel(chunk(cues, TRANSLATE_PIECE_CUES), (piece) => translateCues(piece, videoName));
+    return;
+  }
   const lines = cues.map((c, i) => ({
     i,
     es: c.words.map((w) => w.text).join(' '),
@@ -95,7 +175,7 @@ Input:
 ${JSON.stringify(lines, null, 1)}
 
 Respond with ONLY a JSON object, no preamble, no markdown fences. One object per input line, in the same order:
-{"lines": [{"i": 0, "en": "...", "cs": "...", "de": "...", "fr": "..."}]}`;
+{"lines": [{"i": 0, ${Object.keys(TARGET_LANGS).map((l) => `"${l}": "..."`).join(', ')}}]}`;
 
   // The model numbers its own rows. When it merges or skips a line, every
   // row after it lands under the wrong cue and the video ends up with
@@ -105,7 +185,7 @@ Respond with ONLY a JSON object, no preamble, no markdown fences. One object per
   // than write shifted translations.
   let byIndex = new Map<number, Record<string, unknown>>();
   for (let attempt = 1; ; attempt++) {
-    const parsed = await chatJson(prompt);
+    const parsed = await chatJson(prompt, OPENAI_MODEL, { fresh: attempt > 1 });
     const rows = (parsed.lines ?? []) as Record<string, unknown>[];
     byIndex = new Map(rows.map((row) => [Number(row.i), row]));
     const missing = lines.filter((l) => !byIndex.has(l.i)).map((l) => l.i);
@@ -114,6 +194,15 @@ Respond with ONLY a JSON object, no preamble, no markdown fences. One object per
       `translateCues("${videoName}"): model returned ${rows.length} rows for ` +
       `${lines.length} cues` +
       (missing.length ? ` (missing i=${missing.slice(0, 5).join(',')})` : '');
+    // Asking the same long list again tends to lose lines again (three
+    // Caso Cerrado pieces in a row, 2026-12-28). Half the list does not.
+    if (cues.length > MIN_SPLIT_CUES) {
+      console.warn(`   ~ ${rows.length} rows for ${lines.length} cues — asking in two halves`);
+      const mid = Math.ceil(cues.length / 2);
+      await translateCues(cues.slice(0, mid), videoName);
+      await translateCues(cues.slice(mid), videoName);
+      return;
+    }
     if (attempt === 2) throw new Error(problem);
     console.warn(`   ~ ${problem} — retrying once`);
   }
@@ -152,7 +241,36 @@ export async function glossWords(
     }
   }
   if (unique.length === 0) return {};
+  if (unique.length > GLOSS_CHUNK_WORDS) return glossInPieces(cues, unique, videoName);
+  return glossList(cues, unique, videoName);
+}
 
+/**
+ * The long-episode half: each piece asks for the words that FIRST appear in
+ * its lines, with those lines as the context.
+ */
+async function glossInPieces(
+  cues: readonly CueOut[],
+  unique: readonly string[],
+  videoName: string
+): Promise<Record<string, GlossOut>> {
+  const pieces = await inParallel(chunk(unique, GLOSS_CHUNK_WORDS), async (words) => {
+    const left = new Set(words);
+    const lines = cues.filter((c) => {
+      let hit = false;
+      for (const w of c.words) if (left.delete(normalizeSurface(w.text))) hit = true;
+      return hit;
+    });
+    return glossList(lines, words, videoName);
+  });
+  return Object.assign({}, ...pieces) as Record<string, GlossOut>;
+}
+
+async function glossList(
+  cues: readonly CueOut[],
+  unique: readonly string[],
+  videoName: string
+): Promise<Record<string, GlossOut>> {
   const contextLines = cues.map((c) => ({
     es: c.words.map((w) => w.text).join(' '),
     en: c.translations.en ?? '',
@@ -176,7 +294,7 @@ For each word return an object with:
 Gloss every single word, including function words — a beginner needs "de" and "que" as much as any noun. Do not skip any word from the list.
 
 Respond with ONLY a JSON object, no preamble, no markdown fences:
-{"words": [{"w": "novia", "lemma": "novia", "pos": "noun", "en": "girlfriend", "cs": "přítelkyně", "de": "Freundin", "fr": "copine", "note": null}]}`;
+{"words": [{"w": "novia", "lemma": "novia", "pos": "noun", ${Object.keys(TARGET_LANGS).map((l) => `"${l}": "${GIRLFRIEND[l]}"`).join(', ')}, "note": null}]}`;
 
   const parsed = await chatJson(prompt);
   const rows = (parsed.words ?? []) as Record<string, unknown>[];

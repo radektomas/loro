@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { SavedWord } from '@loro/core/types';
-import { getCatalog } from '@loro/core/catalog';
+import { allVideos } from '../feed/allVideos';
 import { normalizeSurface } from '@loro/core/dictionary';
 import { spokenSurfaces } from '@loro/core/occurrences';
 
@@ -71,7 +71,7 @@ export function ReviewPickerSheet({
   const insets = useSafeAreaInsets();
 
   /** One catalog pass per mount; the sheet is mounted per opening. */
-  const spoken = useMemo(() => spokenSurfaces(getCatalog()), []);
+  const spoken = useMemo(() => spokenSurfaces(allVideos()), []);
   const rows = useMemo(() => {
     const playable: SavedWord[] = [];
     let silent = 0;
@@ -160,7 +160,7 @@ export function ReviewPickerSheet({
               accessibilityRole="button"
               style={({ pressed }) => [styles.random, pressed && styles.pressed]}
             >
-              <Text style={styles.randomText}>Open the feed</Text>
+              <Text style={styles.randomText}>Find something to watch</Text>
             </Pressable>
           )}
         </View>

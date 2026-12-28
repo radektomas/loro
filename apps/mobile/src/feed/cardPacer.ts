@@ -38,6 +38,17 @@ const GAP_VIDEOS = 3;
     (RecallHost → maybeAskForPermission). */
 export type CardAsk = 'reminder' | 'feedback' | 'widget' | 'explainer';
 
+/**
+ * WHERE THEY ARE (2026-12-28, when the shows screen replaced the walkthrough).
+ * The walkthrough was what kept every ask off a new user's first minutes, so
+ * this does it now: no ask before a part has been finished or a second video
+ * reached, none over an end card, and on Home only the reminder, which is a
+ * good moment for it: they just finished something and are stopping.
+ */
+export type FeedStage = 'home' | 'video' | 'ended';
+let stage: FeedStage = 'home';
+let finishedOne = false;
+
 let videos = 0;
 const seen = new Set<string>();
 let lastTourVideo = Number.NEGATIVE_INFINITY;
@@ -80,10 +91,19 @@ export function noteCardObscured(next: boolean): void {
 export function cardSlotFree(who: CardAsk): boolean {
   if (held || obscured || isTouring()) return false;
   if (who === 'reminder' && tourAnswer) return true;
+  if (stage === 'ended' || (stage === 'home' && who !== 'reminder')) return false;
+  if (!finishedOne && videos < AFTER_TOUR_VIDEOS) return false;
   if (videos - lastTourVideo < AFTER_TOUR_VIDEOS) return false;
   if (videos - lastClosedVideo < GAP_VIDEOS) return false;
   if (who !== 'reminder' && isReminderAskDue()) return false;
   return true;
+}
+
+export function noteFeedStage(next: FeedStage): void {
+  if (next === stage) return;
+  stage = next;
+  if (next === 'ended') finishedOne = true;
+  changed();
 }
 
 /** The tour's last beat was answered, and the tour is over. */

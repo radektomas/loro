@@ -1,4 +1,4 @@
-import { chatJson } from './glossCues.mts';
+import { chatJson, chunk, inParallel } from './glossCues.mts';
 import type { CueWord } from './json3ToCues.mts';
 
 /**
@@ -261,17 +261,47 @@ Respond with ONLY a JSON object, no preamble, no markdown fences:
 {"text": "Yo soy Peppa Pig.\\nEste es mi hermano pequeño, George.\\n..."}`;
 }
 
-/** Network half: one call, align, verify. */
+/** Words per call: the whole transcript of a 25-minute episode does not fit
+    one reply (2026-12-28). Each piece is aligned on its own; the caps judge
+    the whole. */
+export const REPAIR_CHUNK_WORDS = 900;
+
+/** Tokens the captions glued ("en el" in one): one word each, the time shared
+    out by length. A token of two words can be neither tapped nor blanked. */
+export function splitGlued(words: readonly CueWord[]): CueWord[] {
+  return words.flatMap((w) => {
+    const bits = w.text.trim().split(/\s+/);
+    if (bits.length < 2) return [w];
+    const total = bits.reduce((n, b) => n + b.length, 0);
+    let at = w.start;
+    return bits.map((text) => {
+      const start = at;
+      at += ((w.end - w.start) * text.length) / total;
+      return { ...w, text, start, end: at };
+    });
+  });
+}
+
+/** Network half: ask, align, verify. */
 export async function repairWords(
   words: readonly CueWord[],
   videoName: string
 ): Promise<RepairResult & { ignored: string[] }> {
   if (words.length === 0) return { words: [], changes: [], punctuated: 0, accents: 0, ignored: [] };
-  const parsed = await chatJson(buildPrompt(words, videoName), REPAIR_MODEL);
-  const text = typeof parsed.text === 'string' ? parsed.text : '';
-  if (!text.trim()) throw new RepairRejected('response carried no "text"');
-
-  const aligned = alignWords(words, text);
+  const pieces = await inParallel(chunk(words, REPAIR_CHUNK_WORDS), async (piece) => {
+    const parsed = await chatJson(buildPrompt(piece, videoName), REPAIR_MODEL);
+    const text = typeof parsed.text === 'string' ? parsed.text : '';
+    if (!text.trim()) throw new RepairRejected('response carried no "text"');
+    return alignWords(piece, text);
+  });
+  const aligned: Alignment = { proposed: [], dropped: [], inserted: [], refused: [] };
+  for (const p of pieces) {
+    const at = aligned.proposed.length;
+    aligned.proposed.push(...p.proposed);
+    aligned.dropped.push(...p.dropped.map((i) => i + at));
+    aligned.inserted.push(...p.inserted);
+    aligned.refused.push(...p.refused.map((r) => ({ ...r, i: r.i + at })));
+  }
   const droppedShare = aligned.dropped.length / words.length;
   if (droppedShare > MAX_DROPPED_SHARE) {
     throw new RepairRejected(

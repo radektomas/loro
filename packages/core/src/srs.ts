@@ -29,7 +29,7 @@ export const BOX_INTERVALS_MS = [
 
 export const MAX_BOX = BOX_INTERVALS_MS.length - 1;
 
-import { isLongVideo, longBlankCount } from './blankBudget.ts';
+import { cueWindows, isLongVideo, longBlankCount } from './blankBudget.ts';
 import { lockedKeys } from './roadmap.ts';
 import { isProperName, lookupGloss } from './dictionary.ts';
 
@@ -206,6 +206,47 @@ export function grade(
 }
 
 /**
+ * ONE RIGHT ANSWER MOVES THE WORD, NOT ONE COPY OF IT (Radek, 2026-12-28).
+ * A word saved from two videos is two rows, and the dots show the least
+ * advanced one (roadmap.learnStep), so grading a single row left them still
+ * on every other right answer: five answers to learn a word, not three.
+ *
+ * Copies the answer has caught up with take its step and its clock. A copy
+ * further along keeps its own. A miss stays on the row that was asked: that
+ * row already speaks for the word, and the others are not proof of a gap.
+ *
+ * Returns the rows that changed, by their place in `words`.
+ */
+export function gradeCopies(
+  words: readonly SavedWord[],
+  target: SavedWord,
+  wasCorrect: boolean,
+  now: number = Date.now()
+): Map<number, SavedWord> {
+  const graded = grade(target, wasCorrect, now);
+  const changed = new Map<number, SavedWord>();
+  const key = normalizeAnswer(target.text);
+  // An early answer is practice (grade): the box stays, so there is no step to share.
+  const stepped = wasCorrect && graded.box > target.box;
+  words.forEach((w, i) => {
+    if (w === target) {
+      changed.set(i, graded);
+      return;
+    }
+    if (!stepped || w.box >= graded.box || normalizeAnswer(w.text) !== key) return;
+    changed.set(i, {
+      ...w,
+      box: graded.box,
+      state: graded.state,
+      dueAt: graded.dueAt,
+      lastReviewedAt: graded.lastReviewedAt,
+      learnedAt: graded.state === 'known' && w.state !== 'known' ? now : w.learnedAt,
+    });
+  });
+  return changed;
+}
+
+/**
  * TRAINED — has this word been through the Words tab's practice set (or
  * been answered anywhere)? A fresh save is 'new'.
  *
@@ -370,7 +411,8 @@ function locateAsked(
  *  - one blank per cue, and never the same word twice in one video; where
  *    several words compete, the lowest box wins
  *  - at most one blank within the first two cues
- *  - at most five blanks per video
+ *  - at most five blanks per video; a long video carries more, spread over
+ *    its whole length (placeAcross)
  * Words not chosen simply stay due for a later video.
  *
  * `opts.first` NAMES THE WORD THE USER ASKED TO REVIEW, and it changes the
@@ -430,11 +472,6 @@ export function computeBlankPlan(
   const plan = new Map<number, SavedWord>();
   const used = new Set<string>();
   let inFirstTwo = 0;
-  // A long video carries more (blankBudget.ts), spaced out in time so they
-  // do not all land in its first minute.
-  const long = isLongVideo(video);
-  const cap = long ? Math.max(MAX_BLANKS_PER_VIDEO, longBlankCount(video)) : MAX_BLANKS_PER_VIDEO;
-  let lastAt = -Infinity;
 
   // The asked-for word goes in first and decides where the rest of the plan
   // starts, so it is the first blank the user meets.
@@ -444,13 +481,16 @@ export function computeBlankPlan(
     used.add(asked.key);
     if (asked.cueIndex < 2) inFirstTwo++;
     from = asked.cueIndex + 1;
-    lastAt = video.cues[asked.cueIndex]?.start ?? lastAt;
+  }
+
+  if (isLongVideo(video)) {
+    placeAcross(video, dueByText, plan, used, from);
+    return plan;
   }
 
   for (let ci = from; ci < video.cues.length; ci++) {
-    if (plan.size >= cap) break;
+    if (plan.size >= MAX_BLANKS_PER_VIDEO) break;
     if (ci < 2 && inFirstTwo >= MAX_BLANKS_IN_FIRST_TWO_CUES) continue;
-    if (long && video.cues[ci].start - lastAt < MIN_RECALL_GAP_S) continue;
 
     let chosen: SavedWord | undefined;
     let chosenKey = '';
@@ -471,9 +511,75 @@ export function computeBlankPlan(
     plan.set(ci, chosen);
     used.add(chosenKey);
     if (ci < 2) inFirstTwo++;
-    lastAt = video.cues[ci].start;
   }
   return plan;
+}
+
+/**
+ * A LONG VIDEO'S RECALL BLANKS, ACROSS ITS WHOLE LENGTH (Radek, 2026-12-28:
+ * "Peppa has words like the first 1 minute, after that no green words").
+ * Each word is asked once per video, and it used to be at the first cue that
+ * says it. Everyday words are all said early, so they were spent by minute
+ * two. Now the video is cut into as many even windows as there are words to
+ * ask, one blank in each, like the level planner; what a window could not
+ * take goes wherever there is still room. Adds to `plan` and `used`.
+ */
+function placeAcross(
+  video: Video,
+  due: ReadonlyMap<string, SavedWord>,
+  plan: Map<number, SavedWord>,
+  used: Set<string>,
+  from: number
+): void {
+  const cap = Math.max(MAX_BLANKS_PER_VIDEO, longBlankCount(video));
+  /** Each due word this video says from here on, with the cues that say it. */
+  const cuesOf = new Map<string, number[]>();
+  for (let ci = from; ci < video.cues.length; ci++) {
+    for (const word of video.cues[ci].words) {
+      if (word.end - word.start <= MIN_AUDIBLE_S) continue;
+      const key = normalizeAnswer(word.text);
+      if (!key || used.has(key) || !due.has(key)) continue;
+      // A saved name (someone tapped "Peppa") is never blanked.
+      if (isProperName(word.text, lookupGloss(video, word.text))) continue;
+      const cues = cuesOf.get(key);
+      if (!cues) cuesOf.set(key, [ci]);
+      else if (cues[cues.length - 1] !== ci) cues.push(ci);
+    }
+  }
+
+  const open = (ci: number): boolean => {
+    if (plan.has(ci)) return false;
+    for (const planned of plan.keys()) {
+      if (ci < 2 && planned < 2) return false;
+      if (Math.abs(video.cues[ci].start - video.cues[planned].start) < MIN_RECALL_GAP_S) return false;
+    }
+    return true;
+  };
+  const put = (ci: number, key: string): void => {
+    plan.set(ci, due.get(key)!);
+    used.add(key);
+    cuesOf.delete(key);
+  };
+
+  const windows = Math.min(cap - plan.size, cuesOf.size);
+  for (const [start, end] of cueWindows(video.cues.length, from, windows)) {
+    let at = -1;
+    let chosen: string | null = null;
+    for (const [key, cues] of cuesOf) {
+      const ci = cues.find((c) => c >= start && c < end && open(c));
+      if (ci === undefined) continue;
+      if (chosen === null || moreUrgent(due.get(key)!, due.get(chosen)!)) {
+        chosen = key;
+        at = ci;
+      }
+    }
+    if (chosen !== null) put(at, chosen);
+  }
+  for (const [key, cues] of [...cuesOf]) {
+    if (plan.size >= cap) break;
+    const ci = cues.find(open);
+    if (ci !== undefined) put(ci, key);
+  }
 }
 
 /** Human next-due label: "now", "in 8 min", "in 3 hours", "in 2 days". */

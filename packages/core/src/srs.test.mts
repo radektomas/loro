@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { computeBlankPlan, grade, matchAnswer, normalizeAnswer } from './srs.ts';
+import { computeBlankPlan, grade, gradeCopies, matchAnswer, normalizeAnswer } from './srs.ts';
+import { learnStep } from './roadmap.ts';
+import type { SavedWord } from './types.ts';
 
 const NOW = 1_700_000_000_000;
 const MIN = 60_000;
@@ -279,5 +281,78 @@ describe('computeBlankPlan — long videos', () => {
     assert.equal(plan.size, 6); // max(5, floor(200 / 30))
     const at = [...plan.keys()].sort((a, b) => a - b);
     for (let i = 1; i < at.length; i++) assert.ok(at[i] - at[i - 1] >= 12);
+  });
+});
+
+describe('gradeCopies — one word saved from several videos', () => {
+  const DAY = 86_400_000;
+  const fresh = (videoId: string, over = {}) =>
+    saved('playa', videoId, { box: 0, state: 'new', learnedAt: null, ...over }) as SavedWord;
+  const apply = (words: SavedWord[], target: SavedWord, right: boolean, now: number) => {
+    const changed = gradeCopies(words, target, right, now);
+    return words.map((w, i) => changed.get(i) ?? w);
+  };
+
+  it('three right answers learn the word, however many copies there are', () => {
+    for (const copies of [1, 2, 3]) {
+      let words = Array.from({ length: copies }, (_, i) => fresh(`v${i}`));
+      const steps = [];
+      for (let i = 1; i <= 3; i++) {
+        words = apply(words, words[0], true, NOW + i * 100 * DAY);
+        steps.push(learnStep('playa', words));
+      }
+      assert.deepEqual(steps, [1, 2, 'learned'], `${copies} copies`);
+    }
+  });
+  it('a copy further along keeps its own step, other words are not touched', () => {
+    const words = [fresh('a'), fresh('b', { box: 2, state: 'learning' }), saved('casa', 'a') as SavedWord];
+    const changed = gradeCopies(words, words[0], true, NOW);
+    assert.deepEqual([...changed.keys()], [0]);
+  });
+  it('a miss stays on the copy that was asked', () => {
+    const words = [fresh('a', { box: 1, state: 'learning' }), fresh('b', { box: 1, state: 'learning' })];
+    const next = apply(words, words[0], false, NOW);
+    assert.equal(next[0].state, 'lapsed');
+    assert.equal(next[1], words[1]);
+    assert.equal(learnStep('playa', next), 0);
+  });
+  it('an early answer is practice and moves no copy', () => {
+    const words = [fresh('a', { box: 1, state: 'learning', lastReviewedAt: NOW - MIN }), fresh('b')];
+    const next = apply(words, words[0], true, NOW);
+    assert.equal(next[0].box, 1);
+    assert.equal(next[1], words[1]);
+  });
+});
+
+describe('computeBlankPlan — a long video asks all the way through', () => {
+  const long = (cues: string[][]) => {
+    const v = video('long', cues) as unknown as { cues: { start: number; end: number; words: W[] }[] };
+    v.cues.forEach((c, i) => {
+      c.start = i * 10;
+      c.end = i * 10 + 9;
+      c.words.forEach((w, n) => Object.assign(w, { start: i * 10 + n, end: i * 10 + n + 0.5 }));
+    });
+    return v as never;
+  };
+  const everyday = ['que', 'para', 'muy', 'todo', 'como'];
+
+  it('words said in every line are spread out, not spent at the start', () => {
+    const plan = computeBlankPlan(long(Array(30).fill(everyday)), everyday.map((w) => saved(w, 'x')), NOW);
+    const at = [...plan.keys()].sort((a, b) => a - b).map((c) => c * 10);
+    assert.equal(at.length, 5);
+    assert.ok(at[4] >= 200, `last blank at ${at[4]}s of 300s`);
+    assert.equal(new Set([...plan.values()].map((w) => w.text)).size, 5);
+  });
+  it('a word said only once is still asked, wherever it is', () => {
+    const cues = Array(30).fill(['x']);
+    cues[1] = ['faro'];
+    cues[3] = ['barco'];
+    const plan = computeBlankPlan(long(cues), [saved('faro', 'x'), saved('barco', 'x')], NOW);
+    assert.deepEqual([...plan.keys()].sort((a, b) => a - b), [1, 3]);
+  });
+  it('the word asked for by name still comes first', () => {
+    const plan = computeBlankPlan(long(Array(30).fill(everyday)), everyday.map((w) => saved(w, 'x')), NOW, { first: 'muy' });
+    assert.equal(plan.get(0)!.text, 'muy');
+    assert.equal(Math.min(...plan.keys()), 0);
   });
 });

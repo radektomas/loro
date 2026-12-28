@@ -30,6 +30,7 @@ import type { Video, Word } from '@loro/core/types';
 import { getCatalog, onCatalogChanged } from '@loro/core/catalog';
 import { collectionVideos } from '@loro/core/catalog/collectionVideos';
 import { REELS, collectionOf, findCollection, isEpisodes } from '@loro/core/collections';
+import { nextOnShelf } from '@loro/core/episodeParts';
 import { LAUNCH_LIFT_MAX, liftDueBlock } from '@loro/core/feedOrder';
 import { storage } from '@loro/core/storage';
 import { feedLevelFor, rankFeed } from '@loro/core/feedRank';
@@ -46,11 +47,12 @@ import {
   type PlayerBox,
 } from '../player/PlayerHost';
 import { setStoredRate } from '../player/rate';
-import { useTabBarHeight } from '../shell/tabBar';
+import { useTabBarHeight, subscribeToHomeTab } from '../shell/tabBar';
 import { AuthorLine } from './AuthorLine';
-import { CHIP_ROW_H, CollectionMenu, CollectionPill } from './CollectionChips';
+import { CHIP_ROW_H, CollectionPill } from './CollectionChips';
+import { EpisodeEndCard, EpisodeEndWatcher, type EpisodeScore } from './EpisodeEnd';
 import { EpisodeProgressTracker } from './EpisodeProgressTracker';
-import { episodeProgress, landingIndexFor, resumeSecondsFor } from './episodeProgress';
+import { landingIndexFor, resumeSecondsFor } from './episodeProgress';
 import { getCollection, setCollection, subscribeToCollection } from './collection';
 import { DayDoneCard } from './DayDoneCard';
 import { LevelUpCard } from './LevelUpCard';
@@ -61,7 +63,7 @@ import { NotificationPrompt } from './NotificationPrompt';
 import { ReminderAsk } from './ReminderAsk';
 import { FeedbackCard } from '../feedback/FeedbackCard';
 import { noteVideoForFeedback } from '../feedback/feedbackBus';
-import { noteCardObscured, noteFeedVideo, useCardSlotFree } from './cardPacer';
+import { noteCardObscured, noteFeedStage, noteFeedVideo, useCardSlotFree } from './cardPacer';
 import { WidgetOffer } from './WidgetOffer';
 import { RecallBar } from './RecallBar';
 import { RecallHost, useHeldBlank, useRecallReplay } from './RecallHost';
@@ -76,6 +78,7 @@ import { SEEK_BACK_PAD_S } from './recall';
 import { SessionSavePrompt } from './SessionSavePrompt';
 import { WalkthroughCoach, type CoachCardContent } from './WalkthroughCoach';
 import { SeekBar } from './SeekBar';
+import { ShowsHome } from './ShowsHome';
 import { currentCueStart } from './subtitles';
 import { WordSheet, type WordSheetData } from './WordSheet';
 
@@ -306,9 +309,10 @@ export function FeedScreen({
   reelRef.current = reel;
 
   /** The shelf — Reels, Peppa, … (core/collections). Remembered on disk. */
-  const [collection, setCollectionState] = useState<string>(() =>
-    reel ? REELS : getCollection()
-  );
+  const [collection, setCollectionState] = useState<string>(() => {
+    if (reel) return REELS;
+    return getCollection();
+  });
   const collectionRef = useRef(collection);
   collectionRef.current = collection;
   useEffect(() => subscribeToCollection(setCollectionState), []);
@@ -328,13 +332,26 @@ export function FeedScreen({
    * already built it, and building twice would shuffle twice.
    */
   const firstShelfRef = useRef(true);
+  const cutForRef = useRef<string | null>(null);
+  const switchShelfFor = useCallback((shelf: string, landingId: string | null) => {
+    cutForRef.current = landingId;
+    setCollection(shelf);
+  }, []);
   useEffect(() => {
     if (firstShelfRef.current) {
       firstShelfRef.current = false;
       return;
     }
     if (reelRef.current) return;
-    const next = listFor(collection, sourceVideos());
+    let next = listFor(collection, sourceVideos());
+    // A review that had to change shelf first (FeedBody) gets its re-cut now.
+    const landingId = cutForRef.current;
+    cutForRef.current = null;
+    if (landingId && collection === REELS) {
+      const cut = liftDueBlock(next, storage.getSavedWords(), { landingId });
+      next = cut.videos;
+      setReviewSessionBlock(cut.block);
+    }
     orderedRef.current = next.length > 0 ? next : null;
     setVideos(next);
   }, [collection]);
@@ -489,6 +506,8 @@ export function FeedScreen({
         setVideos((current) => {
           if (reelRef.current) return current;
           if (!current.some((video) => video.id === target.videoId)) return current;
+          // A show keeps its order: "next" on it means the next part.
+          if (isEpisodes(collectionRef.current)) return current;
           const { videos: next, block } = liftDueBlock(current, storage.getSavedWords(), {
             landingId: target.videoId,
           });
@@ -567,7 +586,13 @@ export function FeedScreen({
    * The 9:16 box centred in that area — the same arithmetic the slide uses for
    * its poster and tap surface, so the WebView lands exactly on top of them.
    */
-  const episodes = isEpisodes(collection);
+  /**
+   * The shelf ON SCREEN, read off the list rather than the choice: a new
+   * shelf's list arrives a render after its id, and a feed that changed shape
+   * before its videos did loaded one wrong video on the way.
+   */
+  const shownShelf = videos[0] ? collectionOf(videos[0]) : collection;
+  const episodes = isEpisodes(shownShelf);
   const box = useMemo(() => {
     if (!area) return null;
     // Reels: the 9:16 box centred in the area. Episodes: 16:9 across the
@@ -616,8 +641,9 @@ export function FeedScreen({
       bandTop={bandTop}
       active={active}
       walkthrough={walkthrough}
-      collection={collection}
+      collection={shownShelf}
       episodes={episodes}
+      onSwitchShelf={switchShelfFor}
       showChips={!reel}
       refreshing={refreshing}
       refreshKey={refreshKey}
@@ -675,34 +701,19 @@ const SLOW_HINT_MS = 6000;
  * likely cause and offer a manual retry on top of the automatic one
  * FeedScreen already runs.
  */
-/** An episode shelf with nothing published on it yet — chips stay usable. */
+/** A show with nothing on it: a way back to the reels. */
 function EmptyShelf({ collection, onPick }: { collection: string; onPick: (id: string) => void }) {
-  const insets = useSafeAreaInsets();
-  const [open, setOpen] = useState(false);
   return (
-    <View style={styles.root}>
-      <CollectionPill
-        selected={collection}
-        topInset={insets.top}
-        open={open}
-        onPress={() => setOpen((o) => !o)}
-      />
-      {open && (
-        <CollectionMenu
-          selected={collection}
-          topInset={insets.top}
-          onClose={() => setOpen(false)}
-          onPick={(id) => {
-            setOpen(false);
-            onPick(id);
-          }}
-          episodesFor={() => null}
-        />
-      )}
-      <View style={styles.emptyRoot}>
-        <Text style={styles.emptyTitle}>{findCollection(collection).label}</Text>
-        <Text style={styles.emptyBody}>Nothing here yet. Episodes are on the way.</Text>
-      </View>
+    <View style={styles.emptyRoot}>
+      <Text style={styles.emptyTitle}>{findCollection(collection).label}</Text>
+      <Text style={styles.emptyBody}>Nothing here yet. Episodes are on the way.</Text>
+      <Pressable
+        onPress={() => onPick(REELS)}
+        accessibilityRole="button"
+        style={({ pressed }) => [styles.emptyCta, pressed && styles.emptyCtaPressed]}
+      >
+        <Text style={styles.emptyCtaText}>Watch reels</Text>
+      </Pressable>
     </View>
   );
 }
@@ -819,6 +830,7 @@ function FeedBody({
   walkthrough,
   collection,
   episodes,
+  onSwitchShelf,
   showChips,
   onAreaLayout,
   onGoToProgress,
@@ -846,15 +858,11 @@ function FeedBody({
       chip row is drawn (never during the onboarding reel). */
   collection: string;
   episodes: boolean;
+  /** Change shelf; the second argument is a review's landing on the new one. */
+  onSwitchShelf: (shelf: string, landingId: string | null) => void;
   showChips: boolean;
 }) {
   const insets = useSafeAreaInsets();
-  /** The shelf menu. The player yields while it is up (see CollectionMenu);
-      the obscure effect sits below, after the flag it writes is declared. */
-  const [menuOpen, setMenuOpen] = useState(false);
-  useEffect(() => {
-    if (!active) setMenuOpen(false);
-  }, [active]);
   // An episode shelf opens on the episode it was last on (episodeProgress.ts).
   const [activeIndex, setActiveIndex] = useState(() =>
     episodes ? landingIndexFor(collection, videos) : 0
@@ -872,48 +880,8 @@ function FeedBody({
   /** Bumped to force a remount — the review jump's whole mechanism. */
   const [listGeneration, setListGeneration] = useState(0);
 
-  // A new shelf starts at its top: same remount the review jump uses.
-  const firstShelfRef = useRef(true);
-  useEffect(() => {
-    if (firstShelfRef.current) {
-      firstShelfRef.current = false;
-      return;
-    }
-    mountIndexRef.current = 0;
-    jumpTargetRef.current = null;
-    setActiveIndex(0);
-    setListGeneration((g) => g + 1);
-    landOnLastRef.current = true;
-  }, [collection]);
   /** Today's goal, for the dots beside the pill. Moves with every answer. */
   const today = useTodayProgress();
-  /**
-   * …AND AN EPISODE SHELF THEN MOVES TO ITS LAST EPISODE. The new shelf's
-   * list arrives a render after the shelf id (FeedScreen rebuilds it in an
-   * effect), so the landing waits for `videos` and uses the review jump's
-   * remount. The flag keeps a catalog refresh from re-landing later.
-   */
-  const landOnLastRef = useRef(false);
-  /** A specific episode to land on after a shelf switch (the menu's pick
-      from another shelf); null means the shelf's last episode. */
-  const landAtRef = useRef<number | null>(null);
-  useEffect(() => {
-    if (!landOnLastRef.current) return;
-    landOnLastRef.current = false;
-    if (!episodes || videos.length === 0) return;
-    const asked = landAtRef.current;
-    landAtRef.current = null;
-    const index =
-      asked !== null && asked >= 0 && asked < videos.length
-        ? asked
-        : landingIndexFor(collection, videos);
-    if (index === 0) return;
-    feedLog(`episodes: back to ${index + 1}/${videos.length}`);
-    mountIndexRef.current = index;
-    jumpTargetRef.current = index;
-    setActiveIndex(index);
-    setListGeneration((g) => g + 1);
-  }, [videos, episodes, collection]);
   /** The index a jump is waiting on — see applyViewableIndex. */
   const jumpTargetRef = useRef<number | null>(null);
   /**
@@ -930,6 +898,23 @@ function FeedBody({
     mountIndexRef.current = 0;
     jumpTargetRef.current = null;
     setActiveIndex(0);
+    setListGeneration((g) => g + 1);
+  }
+  /**
+   * A NEW SHELF LANDS IN THE SAME RENDER TOO, on the video that was asked for,
+   * else the one it was last on, else its top. This was two effects, and the
+   * player loaded the shelf's first video on the way to the right one.
+   */
+  const askedRef = useRef<string | null>(null);
+  const [seenShelf, setSeenShelf] = useState(collection);
+  if (seenShelf !== collection) {
+    const asked = askedRef.current ? videos.findIndex((v) => v.id === askedRef.current) : -1;
+    askedRef.current = null;
+    const index = asked >= 0 ? asked : episodes ? landingIndexFor(collection, videos) : 0;
+    setSeenShelf(collection);
+    mountIndexRef.current = index;
+    jumpTargetRef.current = index;
+    setActiveIndex(index);
     setListGeneration((g) => g + 1);
   }
   /**
@@ -956,9 +941,6 @@ function FeedBody({
    * winning while the other overlay was still up.
    */
   const [promptObscured, setPromptObscured] = useState(false);
-  useEffect(() => {
-    setPromptObscured(menuOpen);
-  }, [menuOpen]);
   // The pacer spaces the asks out from whatever last held the screen (cardPacer.ts).
   useEffect(() => {
     noteCardObscured(promptObscured);
@@ -1048,6 +1030,27 @@ function FeedBody({
   );
 
   /**
+   * THE SHOWS SCREEN (ShowsHome.tsx) is what Loro opens on: not in the
+   * walkthrough, which needs its reels, and not over a review someone asked
+   * for. Up again from the Home tab, the pill and "Not now".
+   */
+  const [homeOpen, setHomeOpen] = useState(() => showChips && !walkthrough && pendingTarget === null);
+  /** The feed is on screen: the visible tab, with no shows screen over it. */
+  const live = active && !homeOpen;
+  /** The part or episode that just ended: its card is up. */
+  const [ended, setEnded] = useState<EmbedVideo | null>(null);
+  const openHome = useCallback(() => {
+    setEnded(null);
+    setHomeOpen(true);
+  }, []);
+  useEffect(() => (showChips ? subscribeToHomeTab(openHome) : undefined), [showChips, openHome]);
+  useEffect(() => {
+    if (showChips) noteFeedStage(homeOpen ? 'home' : ended ? 'ended' : 'video');
+  }, [showChips, homeOpen, ended]);
+  /** This video's blanks, for that card. Starts over with each video. */
+  const scoreRef = useRef<EpisodeScore & { id: string | null }>({ id: null, right: 0, asked: 0 });
+
+  /**
    * THE LANDING, once it has been acted on — the word this feed was pointed
    * at and where it is spoken. It outlives the jump because two things need it
    * afterwards: the player opens the video a beat before that second, and the
@@ -1060,6 +1063,15 @@ function FeedBody({
   useEffect(() => {
     if (!pendingTarget || !active || pageHeight <= 0 || videos.length === 0) return;
     const index = videos.findIndex((v) => v.id === pendingTarget.videoId);
+    if (index < 0) {
+      // On another shelf: go there first. The target stays parked, and this
+      // runs again when that shelf's list arrives.
+      const there = sourceVideos().find((v) => v.id === pendingTarget.videoId);
+      if (there && collectionOf(there) !== collection) {
+        onSwitchShelf(collectionOf(there), there.id);
+        return;
+      }
+    }
     setPendingTarget(null);
     if (index < 0) {
       // Not in this feed (denied, pruned, or a starter word with no clip).
@@ -1071,6 +1083,8 @@ function FeedBody({
       `review target "${pendingTarget.word}" -> index ${index} ` +
         `@${pendingTarget.startsAt.toFixed(1)}s`
     );
+    setHomeOpen(false);
+    setEnded(null);
     // Recorded even when the slide is already the right one: the seek and the
     // blank plan still have work to do.
     setLanding(pendingTarget);
@@ -1083,7 +1097,7 @@ function FeedBody({
     jumpTargetRef.current = index;
     setActiveIndex(index);
     setListGeneration((generation) => generation + 1);
-  }, [pendingTarget, active, pageHeight, videos]);
+  }, [pendingTarget, active, pageHeight, videos, collection, onSwitchShelf]);
 
   /**
    * THE JUMP'S GUARD RAIL. A mounting list reports viewability as it settles,
@@ -1157,6 +1171,7 @@ function FeedBody({
    * so pausing it under the card costs nothing.
    */
   const activeVideoId = activeVideo?.id ?? null;
+  if (scoreRef.current.id !== activeVideoId) scoreRef.current = { id: activeVideoId, right: 0, asked: 0 };
   /**
    * The tour's say over this video's gaps (FeedWalkthrough.oneBlueGap and
    * onlyLandingWord), decided when it takes the screen and kept until it leaves. A cap that lifted
@@ -1285,10 +1300,10 @@ function FeedBody({
       left: box?.left ?? 0,
       width: box?.width ?? 0,
       height: box?.height ?? 0,
-      visible: Boolean(box) && active && !dragging && !promptObscured && revealed,
+      visible: Boolean(box) && live && !ended && !dragging && !promptObscured && revealed,
       lift,
     });
-  }, [box, active, dragging, promptObscured, revealed, lift, setPlayerBox]);
+  }, [box, live, ended, dragging, promptObscured, revealed, lift, setPlayerBox]);
 
   /**
    * PAUSE ON BLUR, AND STAY PAUSED ON RETURN.
@@ -1302,8 +1317,51 @@ function FeedBody({
    */
   const api = usePlayerApi();
   useEffect(() => {
-    if (!active) api.pause();
-  }, [active, api]);
+    if (!live) api.pause();
+  }, [live, api]);
+
+  /** Every show's videos, for the shows screen and for what plays next. */
+  const shows = useMemo(() => sourceVideos().filter((v) => isEpisodes(collectionOf(v))), []);
+  /** Something has played since launch: the shows screen can be closed. */
+  const [started, setStarted] = useState(false);
+  useEffect(() => {
+    if (playerStatus.playing) setStarted(true);
+  }, [playerStatus.playing]);
+
+  /** From the shows screen or the end card: this video, on its own shelf. */
+  const playShow = (video: EmbedVideo) => {
+    setHomeOpen(false);
+    setEnded(null);
+    const shelf = collectionOf(video);
+    if (shelf !== collection) {
+      askedRef.current = video.id;
+      onSwitchShelf(shelf, null);
+      return;
+    }
+    const index = videos.findIndex((v) => v.id === video.id);
+    if (index < 0) return;
+    if (index !== activeIndex) {
+      mountIndexRef.current = index;
+      jumpTargetRef.current = index;
+      setActiveIndex(index);
+      setListGeneration((g) => g + 1);
+    } else if (started) {
+      // The one already here: from its start if it was watched, else on.
+      if (resumeSecondsFor(video) > 0) api.play();
+      else api.loadAndPlay(video.youtubeId, video.clip?.start ?? 0);
+    }
+  };
+  const playReels = () => {
+    if (collection !== REELS) onSwitchShelf(REELS, null);
+    else if (started) api.play();
+    setHomeOpen(false);
+  };
+  const upNext = ended ? nextOnShelf(shows.filter((v) => collectionOf(v) === collectionOf(ended)), ended.id) : null;
+  const handleEnd = (video: EmbedVideo) => {
+    setEnded(video);
+    const { right, asked } = scoreRef.current;
+    track('episode_finished', { videoId: video.id, part: video.clip?.part ?? null, of: video.clip?.of ?? null, right, asked });
+  };
   // THE FEED CAN LEAVE WITH THE PLAYER UP. PlayerHost outlives this screen, so
   // when the paywall takes the feed's place (signed out, subscription over)
   // the last video stayed drawn on top of it (Radek on device, 2026-12-28).
@@ -1327,7 +1385,7 @@ function FeedBody({
           work nobody asked for — see RecallHost's `planned` vs `armed`. */}
       <RecallHost
         video={activeVideo}
-        active={active}
+        active={live}
         language={language}
         // The script's word wins when there is one. Otherwise a landing's,
         // the tour's "your word is back" included (tour/tourReturn.ts).
@@ -1347,7 +1405,11 @@ function FeedBody({
         revealBlanksUntilHeld={walkthrough?.revealBlanksUntilHeld ?? false}
         scriptedLevelBlankCue={walkthrough?.scriptedLevelBlank?.cueIndex}
         scriptedLevelBlankText={walkthrough?.scriptedLevelBlank?.text}
-        onBlankResolved={walkthrough?.onBlankResolved}
+        onBlankResolved={(kind, cueIndex, correct) => {
+          scoreRef.current.asked += 1;
+          if (correct) scoreRef.current.right += 1;
+          walkthrough?.onBlankResolved?.(kind, cueIndex, correct);
+        }}
         // The guided run raises no asks of its own. See RecallHost's `quiet`.
         quiet={Boolean(walkthrough)}
         onYieldPlayer={setPlayerCovered}
@@ -1369,56 +1431,18 @@ function FeedBody({
           {showChips && (
             <CollectionPill
               selected={collection}
-              detail={episodes && videos.length > 0 ? `${activeIndex + 1}/${videos.length}` : undefined}
+              detail={
+                !episodes || !activeVideo
+                  ? undefined
+                  : activeVideo.clip
+                    ? `${activeVideo.clip.part} of ${activeVideo.clip.of}`
+                    : `${activeIndex + 1}/${videos.length}`
+              }
               topInset={insets.top}
-              open={menuOpen}
-              onPress={() => setMenuOpen((o) => !o)}
+              onPress={openHome}
               onRefresh={onRefresh ? () => onRefresh('button', activeVideoId) : undefined}
               refreshing={refreshing}
               today={today}
-            />
-          )}
-          {showChips && menuOpen && (
-            <CollectionMenu
-              selected={collection}
-              topInset={insets.top}
-              onClose={() => setMenuOpen(false)}
-              onPick={(id) => {
-                setMenuOpen(false);
-                setCollection(id);
-              }}
-              // Any episode shelf's list, from the same source the feed
-              // builds its own from; an episode shelf is never shuffled, so
-              // the order here is the order the feed will play. Progress is
-              // read at open: the player yields while the menu is up, so
-              // nothing moves under the list.
-              episodesFor={(id) =>
-                isEpisodes(id)
-                  ? listFor(id, sourceVideos()).map((v) => ({
-                      id: v.id,
-                      youtubeId: v.youtubeId,
-                      title: v.title ?? v.creator,
-                      durationSeconds: v.durationSeconds,
-                      ...(episodeProgress(v.id) ?? {}),
-                    }))
-                  : null
-              }
-              activeIndex={activeIndex}
-              onPickEpisode={(shelfId, index) => {
-                setMenuOpen(false);
-                if (shelfId === collection) {
-                  // The review jump's own mechanism: a remount at the index.
-                  if (index === activeIndex) return;
-                  jumpTargetRef.current = index;
-                  setActiveIndex(index);
-                  setListGeneration((g) => g + 1);
-                  return;
-                }
-                // Another shelf: switch, and land on THIS episode once its
-                // list arrives (the same path the last-episode landing takes).
-                landAtRef.current = index;
-                setCollection(shelfId);
-              }}
             />
           )}
           {pageHeight > 0 && (
@@ -1448,7 +1472,7 @@ function FeedBody({
                   // karaoke frame callback, the sound/speed controls and the
                   // video tap handler from running for a feed nobody is looking
                   // at.
-                  isActive={active && index === activeIndex}
+                  isActive={live && index === activeIndex}
                   box={box}
                   episodes={episodes}
                   topStrip={insets.top + (showChips ? CHIP_ROW_H : 0)}
@@ -1462,7 +1486,9 @@ function FeedBody({
                       : null
                   }
                   onWordTap={handleWordTap}
-                  onAreaLayout={index === 0 ? onAreaLayout : undefined}
+                  // Every slide has the same shape, and a show opens in the
+                  // middle of its list, where slide 0 never exists to measure.
+                  onAreaLayout={onAreaLayout}
                 />
               )}
               pagingEnabled
@@ -1521,11 +1547,14 @@ function FeedBody({
           <PlayerDriver
             video={activeVideo}
             landing={landing}
-            waiting={pendingTarget !== null}
+            waiting={pendingTarget !== null || homeOpen}
             startSeconds={walkthrough?.startSeconds ?? (resumeAt > 0 ? resumeAt : null)}
           />
           {episodes && (
-            <EpisodeProgressTracker shelf={collection} video={activeVideo} active={active} />
+            <>
+              <EpisodeProgressTracker shelf={collection} video={activeVideo} active={live} />
+              <EpisodeEndWatcher video={activeVideo} active={live && !ended} onEnd={handleEnd} />
+            </>
           )}
           <WordSheet
             data={sheet}
@@ -1549,6 +1578,23 @@ function FeedBody({
               hintEmphatic={walkthrough.hintEmphatic ?? false}
               top={bandTop}
               anchor={walkthrough.coachAnchor ?? 'top'}
+            />
+          )}
+          {ended && (
+            <EpisodeEndCard
+              video={ended}
+              next={upNext}
+              score={scoreRef.current}
+              onContinue={() => upNext && playShow(upNext)}
+              onLater={openHome}
+            />
+          )}
+          {homeOpen && (
+            <ShowsHome
+              shows={shows}
+              topInset={insets.top}
+              onPlay={playShow}
+              onReels={playReels}
             />
           )}
           {/* NEITHER CARD EXISTS DURING THE GUIDED RUN.
@@ -1579,14 +1625,14 @@ function FeedBody({
               <NotificationPrompt onObscurePlayer={setPromptObscured} />
               {/* Once, right after a purchase: the reminder ask with their own
                   pace and a time to pick (ReminderAsk.tsx / reminderAskBus.ts). */}
-              <ReminderAsk onObscurePlayer={setPromptObscured} />
+              <ReminderAsk onObscurePlayer={setPromptObscured} resume={live} />
               {/* "How's Loro so far?", once, on the first day (feedbackBus.ts).
                   Waits while another card holds the screen, the feed is not
                   the visible tab, or the pacer has no slot (cardPacer.ts),
                   then shows on its own. */}
               <FeedbackCard
                 kind="day0"
-                blocked={!active || promptObscured || !feedbackSlot}
+                blocked={!live || ended !== null || promptObscured || !feedbackSlot}
                 pausePlayer
                 onObscurePlayer={setPromptObscured}
               />
@@ -1794,6 +1840,8 @@ function PlayerDriver({
   const status = usePlayerStatus();
   const { anchorTime, isPlaying } = usePlayerClock();
   const appliedRef = useRef<ReviewTarget | null>(null);
+  const loadedRef = useRef(status.loadedVideoId);
+  loadedRef.current = status.loadedVideoId;
   const droveRef = useRef<{
     video: EmbedVideo;
     landing: ReviewTarget | null;
@@ -1824,8 +1872,17 @@ function PlayerDriver({
       ? reviewOpensAt(opening.startsAt)
       : startSeconds != null && startSeconds > 0
         ? startSeconds
-        : undefined;
-    api.loadAndPlay(video.youtubeId, from);
+        : // A part opens at its own start, zero included: the player may be
+          // holding another part of the same video.
+          video.clip?.start;
+    // The next part of the video already here: a seek, not a reload, so the
+    // story goes on without YouTube's loader in the middle of it.
+    if (video.clip && from !== undefined && loadedRef.current === video.youtubeId && Math.abs(anchorTime.value - from) < CLIP_SEAM_S) {
+      api.seek(from);
+      api.play();
+    } else {
+      api.loadAndPlay(video.youtubeId, from);
+    }
 
     /**
      * A LANDING MUST NOT STRAND A PAUSED PLAYER (2026-09-01, on device: the
@@ -1877,6 +1934,9 @@ function PlayerDriver({
  * play recovers before the frozen frame reads as a dead end.
  */
 const LANDING_VERIFY_MS = 1400;
+
+/** This close to a part's start, the player is at the seam between two parts. */
+const CLIP_SEAM_S = 5;
 
 /**
  * MEMOISED, AND EVERY PROP IT TAKES IS STABLE SO THAT MEANS SOMETHING.
@@ -2086,7 +2146,7 @@ const Slide = memo(function Slide({
             only the active slide's is live — an inactive cell's bar is a
             resting line at zero. It reads the same clock as Karaoke and stands
             down while a blank holds the video; see SeekBar's header. */}
-        <SeekBar cues={video.cues} active={isActive && ownsMedia} />
+        <SeekBar cues={video.cues} clip={video.clip} active={isActive && ownsMedia} />
         {/* TWO EXPLICIT ROWS, replacing one wrapping row of four children.
             The old row relied on wrap to push the attribution onto line 2,
             which meant the sound pill sat wherever the level chip and speed

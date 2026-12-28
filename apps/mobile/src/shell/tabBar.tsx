@@ -22,6 +22,25 @@ export const TabBarHeightContext = createContext(0);
 
 export const useTabBarHeight = () => useContext(TabBarHeightContext);
 
+const homeTabListeners = new Set<() => void>();
+
+/**
+ * THE HOME TAB WAS TAPPED (Radek, 2026-12-28: "the hub, that's where it should
+ * be the home button"). Always the shows screen, from a video or from another
+ * tab; the feed opens it, and the screen itself scrolls to its top. Only the
+ * tap: a review or a notification that switches to this tab wants its video.
+ */
+export function tapHomeTab(): void {
+  for (const listener of homeTabListeners) listener();
+}
+
+export function subscribeToHomeTab(listener: () => void): () => void {
+  homeTabListeners.add(listener);
+  return () => {
+    homeTabListeners.delete(listener);
+  };
+}
+
 /**
  * A WORD JUST LANDED IN WORDS (Radek, 2026-10-04: the save badge sat on the
  * subtitles). The feed's save chip drops into the Words tab and calls this

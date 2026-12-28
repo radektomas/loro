@@ -36,6 +36,14 @@ export type { TourStep } from './steps';
 
 const KEY = 'loro.mobile.tour';
 
+/**
+ * SWITCHED OFF (Radek, 2026-12-28: "we can drop completely the start at the
+ * reels and the walkthrough tutorial"). A new user lands on the shows screen.
+ * Nothing arms the script any more and a phone that was half way through it is
+ * let out of it, so every beat below is unreachable.
+ */
+const TOUR_ENABLED: boolean = false;
+
 /** Which of the four dots a step lights (the strip's "1/4"). */
 export const TOUR_STAGE: Record<TourStep, number> = {
   off: 0,
@@ -49,6 +57,7 @@ export const TOUR_STAGE: Record<TourStep, number> = {
 };
 
 function read(): TourStep {
+  if (!TOUR_ENABLED) return 'off';
   try {
     return resumeStep(storageDriver.local.getItem(KEY));
   } catch {
@@ -78,6 +87,7 @@ export function setTourStep(step: TourStep): void {
 
 /** Onboarding just finished on this install: the next Shell runs the tour. */
 export function startTourAfterOnboarding(): void {
+  if (!TOUR_ENABLED) return;
   current = 'blank';
   try {
     storageDriver.local.setItem(KEY, 'blank');
@@ -109,6 +119,7 @@ export function useTourStep(): TourStep {
 
 /** DEV: run the tour again on the next launch (the dev menu row). */
 export function devRestartTour(): void {
+  if (!TOUR_ENABLED) return;
   current = 'blank';
   storageDriver.local.setItem(KEY, 'blank');
 }

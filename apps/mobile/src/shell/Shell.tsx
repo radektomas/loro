@@ -9,8 +9,8 @@ import { launchReview } from '../feed/launchReview';
 import { FeedScreen } from '../feed/FeedScreen';
 import { VocabScreen } from '../vocab/VocabScreen';
 import { ProgressScreen } from '../progress/ProgressScreen';
-import { FeedIcon, ProgressIcon, WordsIcon } from './TabIcons';
-import { TabBarHeightContext, subscribeToWordsTabPulse } from './tabBar';
+import { HomeIcon, ProgressIcon, WordsIcon } from './TabIcons';
+import { TabBarHeightContext, subscribeToWordsTabPulse, tapHomeTab } from './tabBar';
 import { useDueCount } from './useDueCount';
 import { storage } from '@loro/core/storage';
 import { getPlan } from '../progress/plan';
@@ -58,7 +58,7 @@ const TABS: {
   label: string;
   Icon: (props: IconProps) => ReactElement;
 }[] = [
-  { key: 'feed', label: 'Feed', Icon: FeedIcon },
+  { key: 'feed', label: 'Home', Icon: HomeIcon },
   { key: 'vocab', label: 'Words', Icon: WordsIcon },
   { key: 'progress', label: 'Progress', Icon: ProgressIcon },
 ];
@@ -334,6 +334,7 @@ export function Shell() {
                 // A tap on the tab already showing is not an open.
                 if (entry.key !== tab) track('tab_opened', { tab: entry.key });
                 if (entry.key === 'vocab' && tourStep === 'words') setTourStep('wordsHere');
+                if (entry.key === 'feed') tapHomeTab();
                 setTab(entry.key);
               }}
               accessibilityRole="tab"
