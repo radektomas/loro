@@ -58,6 +58,12 @@ export const TRANSLATE_CHUNK_CUES = 110;
 const TRANSLATE_PIECE_CUES = 30;
 export const GLOSS_CHUNK_WORDS = 160;
 const PARALLEL = 4;
+/**
+ * The most one answer may write. The longest good answer so far is 22 KB, about
+ * 8,000 tokens. Without a cap one answer that never stopped cost $0.26
+ * (2026-12-28), more than two whole episodes.
+ */
+const MAX_ANSWER_TOKENS = 12_000;
 /** Halve all the way down: one line on its own cannot be merged or shifted. */
 const MIN_SPLIT_CUES = 1;
 
@@ -120,19 +126,23 @@ export async function chatJson(
       model,
       messages: [{ role: 'user', content: prompt }],
       response_format: { type: 'json_object' },
+      max_tokens: MAX_ANSWER_TOKENS,
     }),
   });
   if (!res.ok) {
     throw new Error(`OpenAI ${res.status}: ${(await res.text()).slice(0, 300)}`);
   }
   const data = (await res.json()) as {
-    choices?: { message?: { content?: string } }[];
+    choices?: { message?: { content?: string }; finish_reason?: string }[];
     usage?: { prompt_tokens?: number; completion_tokens?: number };
   };
   // Metered so a run can be given a hard dollar ceiling. This is the expensive
   // half of the pipeline by a wide margin — the gloss emits one four-language
   // dictionary entry per unique word.
   charge(model, data.usage);
+  if (data.choices?.[0]?.finish_reason === 'length') {
+    throw new Error(`the answer ran past ${MAX_ANSWER_TOKENS} tokens and was cut off`);
+  }
   let text = (data.choices?.[0]?.message?.content ?? '').trim();
   // Belt-and-braces fence stripping, same as transcribe.py.
   text = text.replace(/^```(?:json)?|```$/gm, '').trim();

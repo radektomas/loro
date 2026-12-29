@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
 import { Animated, StyleSheet } from 'react-native';
 
-/** A YouTube picture that fades in when it arrives. */
-export function Art({ youtubeId, size, blur }: {
-  youtubeId: string;
+/** A YouTube picture that fades in when it arrives. Give it the EPISODE's id:
+    an episode can play out of a compilation, whose picture is not its own. */
+export function Art({ episodeId, size, blur }: {
+  episodeId: string;
   size: 'hq720' | 'sddefault';
   blur?: number;
 }) {
@@ -11,7 +12,7 @@ export function Art({ youtubeId, size, blur }: {
   const [missing, setMissing] = useState(false);
   return (
     <Animated.Image
-      source={{ uri: `https://i.ytimg.com/vi/${youtubeId}/${missing ? 'hqdefault' : size}.jpg` }}
+      source={{ uri: `https://i.ytimg.com/vi/${episodeId}/${missing ? 'hqdefault' : size}.jpg` }}
       onLoad={() => Animated.timing(shown, { toValue: 1, duration: 260, useNativeDriver: true }).start()}
       onError={() => setMissing(true)}
       resizeMode="cover"

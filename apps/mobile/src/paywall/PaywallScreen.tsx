@@ -28,6 +28,7 @@ import { storage } from '@loro/core/storage';
 import { TRIP, buildRoadmap, citySize, splitCities, tripStop, withLevelKnown } from '@loro/core/roadmap';
 import { cleanWord } from '@loro/core/dictionary';
 import { KNOWN_BOX } from '@loro/core/srs';
+import { episodeIdOf } from '@loro/core/episodeParts';
 import { DemoIntro, paywallDemoDue } from './DemoIntro';
 import { EXIT_OFFERING_ID, ExitOffer } from './ExitOffer';
 import { PaywallFeedback, markPaywallFeedbackAsked, paywallFeedbackDue, takeDevPaywallFeedback } from './PaywallFeedback';
@@ -551,7 +552,7 @@ function PageDots({ page }: { page: 1 | 2 | 3 }) {
 /** Videos the user can actually watch: the catalog plus the bundled shelves,
     rounded DOWN to the ten. Counted, like wordCount, never typed. */
 function videoCount(): number {
-  return Math.floor((getCatalog().length + new Set(collectionVideos.map((v) => v.youtubeId)).size) / 10) * 10;
+  return Math.floor((getCatalog().length + new Set(collectionVideos.map(episodeIdOf)).size) / 10) * 10;
 }
 
 /** Down to a round figure for a headline: thousands from 1,000 up,

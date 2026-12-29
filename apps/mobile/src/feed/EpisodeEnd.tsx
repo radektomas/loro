@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { collectionOf, findCollection } from '@loro/core/collections';
 import type { Video } from '@loro/core/types';
+import { episodeIdOf } from '@loro/core/episodeParts';
 import { usePlayerApi, usePlayerClock, usePlayerStatus } from '../player/PlayerHost';
 import { noteEpisodePosition } from './episodeProgress';
 import { Art } from './EpisodeArt';
@@ -94,7 +95,7 @@ export function EpisodeEndCard({
             style={({ pressed }) => [styles.next, pressed && styles.pressed]}
           >
             <View style={styles.picture}>
-              <Art youtubeId={next.youtubeId} size="hq720" />
+              <Art episodeId={episodeIdOf(next)} size="hq720" />
               <View style={styles.tag}>
                 <Text style={styles.tagText}>{Math.max(1, Math.round((next.durationSeconds ?? 0) / 60))} min</Text>
               </View>

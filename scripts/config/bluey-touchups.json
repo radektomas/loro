@@ -1,0 +1,827 @@
+{
+ "parts": {
+  "JUTj9j1qklM": [
+   {
+    "end": 214.5,
+    "next": "Who walks first, Bluey or Judo?"
+   },
+   {
+    "end": 422.5
+   }
+  ],
+  "NsRXkUs06mM": [
+   {
+    "end": 2192.5,
+    "next": "Will the guest ever get to sleep?"
+   },
+   {
+    "end": 2394
+   }
+  ],
+  "CpcWbwwLHkg": [
+   {
+    "end": 1004.5,
+    "next": "What else did Dad forget to pack?"
+   },
+   {
+    "end": 1195
+   }
+  ],
+  "x-JbBCTsp6w": [
+   {
+    "end": 1012,
+    "next": "Will Bluey find Mom on the beach?"
+   },
+   {
+    "end": 1204
+   }
+  ],
+  "98rOXju8Jao": [
+   {
+    "end": 1800,
+    "next": "Can Bluey turn the animals back?"
+   },
+   {
+    "end": 2002
+   }
+  ],
+  "jc508Y76xb8": [
+   {
+    "end": 1003.55,
+    "next": "What goes wrong in the chasing game?"
+   },
+   {
+    "end": 1210
+   }
+  ],
+  "3ueUox9OHQA": [
+   {
+    "end": 2641.7,
+    "next": "Can they share before the ice cream melts?"
+   },
+   {
+    "end": 2825
+   }
+  ],
+  "o0Tw5of3kas": [
+   {
+    "end": 596.2,
+    "next": "How many kids does it take to lift Dad?"
+   },
+   {
+    "end": 807
+   }
+  ],
+  "ud-XAjK-D_4": [
+   {
+    "end": 621.8,
+    "next": "How long can Muffin stay awake?"
+   },
+   {
+    "end": 820.3
+   }
+  ],
+  "WpOaFfzT7Yo": [
+   {
+    "end": 2591.85,
+    "next": "Will Bluey stay for the scary part?"
+   },
+   {
+    "end": 2801
+   }
+  ],
+  "coND_GOtDjU": [
+   {
+    "end": 1362,
+    "next": "What happens to Batobi's arm?"
+   },
+   {
+    "end": 1559
+   }
+  ],
+  "eccjdg2LYM0": [
+   {
+    "end": 218.5,
+    "next": "What does Dad do with two Blueys?"
+   },
+   {
+    "end": 400
+   }
+  ],
+  "XLO-DH5jTPM": [
+   {
+    "end": 1015,
+    "next": "What did they do to the new car?"
+   },
+   {
+    "end": 1187
+   }
+  ],
+  "CBxXOW81Rjs": [
+   {
+    "end": 639.6,
+    "next": "Will Stripe find Muffin?"
+   },
+   {
+    "end": 806.3
+   }
+  ],
+  "tjb0qAkOJx4": [
+   {
+    "end": 2650.3,
+    "next": "Whose magic is stronger, Bluey's or Mom's?"
+   },
+   {
+    "end": 2834
+   }
+  ],
+  "mXSKVrMqlWU": [
+   {
+    "end": 1020,
+    "next": "Will Bluey trust her new babysitters?"
+   },
+   {
+    "end": 1221
+   }
+  ],
+  "HUQqmdnHKXc": [
+   {
+    "end": 1401.6,
+    "next": "Will Bingo ever win the big present?"
+   },
+   {
+    "end": 1635
+   }
+  ],
+  "XH_bZC8d6dg": [
+   {
+    "end": 990,
+    "next": "Can Bluey teach Unicorse to be nice?"
+   },
+   {
+    "end": 1161.5
+   }
+  ]
+ },
+ "translations": {
+  "JUTj9j1qklM": {
+   "aprendí a ocuparme de mis cosas.": "I learned to mind my own business.",
+   "Sientes que quieres gatear, ¿cierto? ¿Y gateó? Sí. ¡Hurra! Hacia atrás.": "You feel like crawling, right? And did she crawl? Yes. Hooray! Backwards.",
+   "Si no puede gatear, tendrá que...": "If she can't crawl, she'll have to...",
+   "Es como si hubiera nacido con él.": "It's as if she was born with it."
+  },
+  "NsRXkUs06mM": {
+   "Oh, sí, lleva su maleta, Eslovendova.": "Oh, yes, carry his suitcase, Eslovendova.",
+   "Sí, por favor, que nadie moleste hasta entonces.": "Yes, please, nobody bother me until then."
+  },
+  "CpcWbwwLHkg": {
+   "Papá, pues sacúdete.": "Dad. Well, shake yourself dry.",
+   "Pero todavía no sé sacudirme.": "But I don't know how to shake myself dry yet.",
+   "No puedo sacudirme.": "I can't shake myself dry."
+  },
+  "x-JbBCTsp6w": {
+   "pequeña sirena, así que disfrútalas.": "so enjoy them, little mermaid.",
+   "La almejita hace mucha pipí.": "The little clam pees a lot.",
+   "Creo que ya caminé mucho tiempo sola.": "I think I've been walking alone long enough.",
+   "Oh, papá, es solo un punto azul.": "Oh, Dad, he's just a blue dot."
+  },
+  "jc508Y76xb8": {
+   "Fuera de aquí.": "Get out of here.",
+   "No, a los cazadores.": "No, let's play hunters."
+  },
+  "3ueUox9OHQA": {
+   "Dame uno de chocolate en vaso extra grande.": "Give me a chocolate one in an extra large cup.",
+   "Ya viene el ferry Muffin.": "Here comes the Muffin ferry.",
+   "tienes que comerlo antes de subir al ferry muffin. Au.": "you have to eat it before you get on the Muffin ferry. Ow.",
+   "Eso es lo más justo que hay.": "That's as fair as it gets."
+  },
+  "o0Tw5of3kas": {
+   "Oh, espero que regrese para la cuarta temporada.": "Oh, I hope he comes back for season four.",
+   "Sí, lo hizo. ¿No has visto el avance? ¿Sí?": "Yeah, he did. Haven't you seen the preview? Yes?",
+   "Es de él.": "It's his."
+  },
+  "ud-XAjK-D_4": {
+   "Sí, se fue por ahí. ¡Alto, policía!": "Yes, she went that way. Stop, police!",
+   "¡Despiertas hasta más tarde!": "Awake until even later!",
+   "La señorita policía ya viene.": "The police officer is coming.",
+   "No nos atrapará, señorita policía. Bluey.": "You won't catch us, officer. Bluey.",
+   "¡Y llama magara!": "And llama magara!"
+  },
+  "WpOaFfzT7Yo": {
+   "Chunky Chimp es una niña de cuatro años.": "Chunky Chimp? She's a four-year-old girl."
+  },
+  "coND_GOtDjU": {
+   "Los dos lo son.": "You both are.",
+   "Y sí, efectivamente,": "And yes, it's true,",
+   "están un poco locos. Oye, pero": "they're a little crazy. Hey, but",
+   "Eso de cocodrilo.": "Something about a crocodile.",
+   "Mira lo que recibí de Navidad, tío Rad.": "Look what I got for Christmas, Uncle Rad."
+  },
+  "eccjdg2LYM0": {
+   "Mi vida sería mucho más fácil si ambas fueran iguales.": "My life would be so much easier if you were both the same.",
+   "Normalmente me quejo y hago el trabajo mucho más": "I usually complain and do the work a lot",
+   "lento que tú ahora. Mira.": "slower than you are now. Look.",
+   "Okay, habla en serie.": "Okay, he's serious.",
+   "Hola. Lo suficiente.": "Hi. Long enough.",
+   "eso es muy alto.": "that's too loud."
+  },
+  "XLO-DH5jTPM": {
+   "Se supone que es por el celular.": "It's supposed to be over the phone.",
+   "Mamá, ¿nos compras otro carrito?": "Mom, can you buy us another cart?",
+   "Lo sé, pero ese carrito tiene muchos recuerdos.": "I know, but that cart has a lot of memories.",
+   "¿Un carrito tiene recuerdos?": "A cart has memories?",
+   "Entonces, es una pizza suprema con piña extra, ¿verdad?": "So, it's a supreme pizza with extra pineapple, right?"
+  },
+  "CBxXOW81Rjs": {
+   "¡No! Va por ti, Muffin.": "No! He's coming for you, Muffin.",
+   "Ya trabajan juntos.": "Now they're working together.",
+   "Pequeña, quítame eso ya.": "Little one, get that off me now."
+  },
+  "tjb0qAkOJx4": {
+   "Le hablamos al chico de la pizza.": "We'll call the pizza guy.",
+   "Que venga un adulto.": "A grown-up has to come."
+  },
+  "mXSKVrMqlWU": {
+   "¿En serio? Sí, ella es Bluey.": "Really? Yes, she's Bluey.",
+   "¿Ya conocías al hermano de Bandit Radley?": "Have you met Bandit's brother, Radley?",
+   "No te conozco tan bien como mamá y papá. Es cierto.": "I don't know you as well as Mom and Dad. That's true.",
+   "Eh, su turno.": "Uh, her turn.",
+   "Eres muy pesada.": "You're so heavy.",
+   "Okay. ¿A qué juegan ellos? A pollo rata. Pollo ¿Qué?": "Okay. What do they play? Chicken rat. Chicken what?",
+   "Tuviste un buen Frisky.": "You had a good one, Frisky.",
+   "ellos se casan al final. Eh, princesa.": "they get married at the end. Hey, princess."
+  },
+  "HUQqmdnHKXc": {
+   "Ganaste cinco billetes.": "You won five bucks.",
+   "Todos ganaron cinco billetes.": "Everyone won five bucks.",
+   "No me gustaron sus reglas.": "I didn't like his rules.",
+   "Sí, pero no el juego del paquete.": "Yeah, but not the parcel game.",
+   "Bluey, ¿cómo quieres hacer el juego del paquete mañana?": "Bluey, how do you want to do the parcel game tomorrow?",
+   "Okay, listos para el juego del paquete.": "Okay, ready for the parcel game.",
+   "Siento que no hayas ganado el paquete, Bingo.": "Sorry you didn't win the parcel, Bingo."
+  },
+  "XH_bZC8d6dg": {
+   "Ella cubriría al reino con piel.": "She would cover the kingdom with leather.",
+   "noche la reina trabajó cubriendo su reino con piel.": "night, the queen worked covering her kingdom with leather.",
+   "en lugar de cubrir todo el reino con piel,": "instead of covering the whole kingdom with leather,",
+   "Entonces, la reina cortó dos pedazos de piel y los": "So, the queen cut two pieces of leather and",
+   "Sabes que no es su culpa.": "You know it's not her fault."
+  }
+ },
+ "names": [
+  "bluey",
+  "bingo",
+  "judo",
+  "bandit",
+  "chilli",
+  "coco",
+  "stripe",
+  "bali",
+  "eslovendova",
+  "buba",
+  "cakayo",
+  "bubacayo",
+  "kaka",
+  "kaca",
+  "kaká",
+  "muffin",
+  "mackenzie",
+  "chunky",
+  "chimp",
+  "heeler",
+  "trix",
+  "trixie",
+  "socks",
+  "frisky",
+  "rad",
+  "radley",
+  "pat",
+  "lila",
+  "missy",
+  "janelle",
+  "chucky",
+  "jasper",
+  "bobtail",
+  "lucky",
+  "snickers",
+  "rodney",
+  "chloe",
+  "pompón",
+  "pelotina",
+  "larn",
+  "morphy",
+  "mogadishu",
+  "bosco",
+  "batobi",
+  "unicorse",
+  "neptuno",
+  "billy",
+  "silly",
+  "milly",
+  "willy",
+  "sheila",
+  "bububabú",
+  "magara",
+  "yom",
+  "choballs",
+  "chubaduba",
+  "faceytalk",
+  "susie",
+  "cerdibingo",
+  "avebingo",
+  "agandalla",
+  "polly",
+  "blueys",
+  "bingos",
+  "guow",
+  "bound",
+  "poli-papi"
+ ],
+ "namesIn": {
+  "JUTj9j1qklM": [
+   "bella"
+  ]
+ },
+ "glosses": {
+  "JUTj9j1qklM": {
+   "podrá": "she'll be able to",
+   "apoyabas": "you leaned",
+   "apoyaba": "she leaned",
+   "arrastraba": "I dragged myself",
+   "arrastran": "they drag themselves",
+   "solita": "all by yourself",
+   "decidida": "determined",
+   "partir": "to leave, to start",
+   "suponía": "it was supposed"
+  },
+  "NsRXkUs06mM": {
+   "juego": "I play",
+   "pasará": "it will happen",
+   "jugará": "he will play",
+   "será": "it will be",
+   "comiences": "you start",
+   "seguir": "to keep on",
+   "mismo": "right (now), same",
+   "volverá": "it will (happen) again",
+   "tocar": "to ring",
+   "usted": "you",
+   "supuesto": "of course",
+   "llama": "is called",
+   "pase": "it happens"
+  },
+  "CpcWbwwLHkg": {
+   "podré": "I'll be able to",
+   "puedo": "I can",
+   "saldré": "I'll get out",
+   "hace": "it is (weather)",
+   "baño": "bath, swim",
+   "stripe": "Stripe",
+   "muero": "I'm dying",
+   "hambre": "hunger",
+   "sacúdete": "shake yourself",
+   "sacudirme": "to shake myself",
+   "escuchas": "you sound"
+  },
+  "98rOXju8Jao": {
+   "hazla": "make her, make it",
+   "cocina": "kitchen",
+   "bajar": "to lower"
+  },
+  "jc508Y76xb8": {
+   "favor": "favor (por favor: please)"
+  },
+  "3ueUox9OHQA": {
+   "forma": "shape",
+   "nada": "nothing",
+   "otros": "others",
+   "tarda": "it takes (time)"
+  },
+  "o0Tw5of3kas": {
+   "oye": "hey",
+   "tengo": "I have"
+  },
+  "ud-XAjK-D_4": {
+   "dejar": "to give up",
+   "sueño": "sleep, nap",
+   "papas": "potatoes, chips",
+   "papa": "potato, chip"
+  },
+  "WpOaFfzT7Yo": {
+   "salirnos": "to leave"
+  },
+  "coND_GOtDjU": {
+   "bravo": "bravo",
+   "pasará": "he will spend"
+  },
+  "eccjdg2LYM0": {
+   "disculpa": "excuse me",
+   "control": "control, track"
+  },
+  "XLO-DH5jTPM": {
+   "muchísimo": "very much, very long",
+   "volver": "to go back, to do again",
+   "llevará": "it will take"
+  },
+  "CBxXOW81Rjs": {
+   "tienes": "you have",
+   "tengo": "I have",
+   "listo": "ready, done",
+   "cuelga": "hang up"
+  },
+  "tjb0qAkOJx4": {
+   "vale": "it's worth (más vale: better)",
+   "dejarlo": "to leave it"
+  },
+  "mXSKVrMqlWU": {
+   "pesada": "heavy",
+   "creo": "I think"
+  },
+  "HUQqmdnHKXc": {
+   "fuera": "out",
+   "ya": "already",
+   "billetes": "bills, bucks"
+  },
+  "XH_bZC8d6dg": {
+   "piel": "leather, skin",
+   "quiero": "I want",
+   "podemos": "we can",
+   "sea": "it be",
+   "hace": "it makes",
+   "sueño": "sleep",
+   "iré": "I will go",
+   "cuesta": "it's hard (for)",
+   "puso": "she got (to work)",
+   "dar": "to give, to take (a walk)",
+   "intento": "I try"
+  }
+ },
+ "lines": {
+  "x-JbBCTsp6w": [
+   {
+    "from": [
+     "Papá está lejos. Bueno, entonces",
+     "hola, malvada. Borraste todas las huellas de mamá. Uh, almejita."
+    ],
+    "to": [
+     [
+      "Papá está lejos. Bueno, entonces...",
+      "Dad's far away. Well, then..."
+     ],
+     [
+      "Hola, malvada. Borraste todas las huellas de mamá.",
+      "Hi, meanie. You erased all of Mom's footprints."
+     ],
+     [
+      "Uh, almejita.",
+      "Ooh, a little clam."
+     ]
+    ]
+   }
+  ],
+  "98rOXju8Jao": [
+   {
+    "from": [
+     "Aprende a comer con modales!"
+    ],
+    "to": [
+     [
+      "¡Aprende a comer con modales!",
+      "Learn to eat with manners!"
+     ]
+    ]
+   }
+  ],
+  "jc508Y76xb8": [
+   {
+    "from": [
+     "¿Lista? Sí. Bueno, vamos. Otra vez. Otra vez."
+    ],
+    "to": [
+     [
+      "¿Lista? Sí. Bueno, vamos.",
+      "Ready? Yes. All right, let's go."
+     ],
+     [
+      "Otra vez.",
+      "Again."
+     ],
+     [
+      "Otra vez.",
+      "Again."
+     ]
+    ]
+   }
+  ],
+  "3ueUox9OHQA": [
+   {
+    "from": [
+     "Pero pero no."
+    ],
+    "to": [
+     [
+      "Pero, pero no.",
+      "But, but no."
+     ]
+    ]
+   }
+  ],
+  "ud-XAjK-D_4": [
+   {
+    "from": [
+     "Muffin, nos vamos a ¡Wow!"
+    ],
+    "to": [
+     [
+      "Muffin, nos vamos a... ¡Wow!",
+      "Muffin, we're going to... Wow!"
+     ]
+    ]
+   }
+  ],
+  "WpOaFfzT7Yo": [
+   {
+    "from": [
+     "Tú puedes ser Tú puedes ser..."
+    ],
+    "to": [
+     [
+      "Tú puedes ser, tú puedes ser...",
+      "You can be, you can be..."
+     ]
+    ]
+   }
+  ],
+  "coND_GOtDjU": [
+   {
+    "from": [
+     "Aquí tienes tío Stripe. Gracias. Bluey."
+    ],
+    "to": [
+     [
+      "Aquí tienes, tío Stripe. Gracias, Bluey.",
+      "Here you go, Uncle Stripe. Thanks, Bluey."
+     ]
+    ]
+   },
+   {
+    "from": [
+     "Y ella es mi prima Socks? Feliz Navidad."
+    ],
+    "to": [
+     [
+      "Y ella es mi prima Socks. Feliz Navidad.",
+      "And this is my cousin Socks. Merry Christmas."
+     ]
+    ]
+   },
+   {
+    "from": [
+     "Ay, estoy bien, Cris."
+    ],
+    "to": [
+     [
+      "Ay, estoy bien, Chris.",
+      "Oh, I'm good, Chris."
+     ]
+    ]
+   }
+  ],
+  "XLO-DH5jTPM": [
+   {
+    "from": [
+     "pero no conduzcas... Oye,",
+     "oye, dejaste marcado el auto con tus huellas."
+    ],
+    "to": [
+     [
+      "pero no conduzcas...",
+      "but don't drive..."
+     ],
+     [
+      "Oye, oye, dejaste marcado el auto con tus huellas.",
+      "Hey, hey, you left footprints on the car."
+     ]
+    ]
+   },
+   {
+    "from": [
+     "¡Y funciona sin pedales."
+    ],
+    "to": [
+     [
+      "¡Y funciona sin pedales!",
+      "And it works without pedals!"
+     ]
+    ]
+   },
+   {
+    "from": [
+     "No puede ser, los clientes ordenaron diez pizzas. ¿10?"
+    ],
+    "to": [
+     [
+      "No puede ser, los clientes ordenaron diez pizzas. ¿Diez?",
+      "No way, the customers ordered ten pizzas. Ten?"
+     ]
+    ]
+   }
+  ],
+  "CBxXOW81Rjs": [
+   {
+    "from": [
+     "Pero, no vayan a discutir por Faceytalk ¿okay?"
+    ],
+    "to": [
+     [
+      "Pero, no vayan a discutir por Faceytalk, ¿okay?",
+      "But don't argue about Faceytalk, okay?"
+     ]
+    ]
+   },
+   {
+    "from": [
+     "Este episodio de Bluey se llama Faceytalk ¿Ya puedo",
+     "tomar mi turno para dibujar?"
+    ],
+    "to": [
+     [
+      "Este episodio de Bluey se llama Faceytalk.",
+      "This episode of Bluey is called Faceytalk."
+     ],
+     [
+      "¿Ya puedo tomar mi turno para dibujar?",
+      "Can I have my turn to draw now?"
+     ]
+    ]
+   }
+  ],
+  "tjb0qAkOJx4": [
+   {
+    "from": [
+     "listo. Ah, mamá, ¿juegas conmigo?"
+    ],
+    "to": [
+     [
+      "Listo. Ah, mamá, ¿juegas conmigo?",
+      "Ready. Hey, Mom, will you play with me?"
+     ]
+    ]
+   }
+  ],
+  "mXSKVrMqlWU": [
+   {
+    "from": [
+     "llegó el tío Rad. Hola, tío. ¿Dónde estás?"
+    ],
+    "to": [
+     [
+      "Llegó el tío Rad. Hola, tío. ¿Dónde estás?",
+      "Uncle Rad's here. Hi, Uncle. Where are you?"
+     ]
+    ]
+   }
+  ],
+  "HUQqmdnHKXc": [
+   {
+    "from": [
+     "Oh, Bingo, está bien. Un momento. Un pájaro."
+    ],
+    "to": [
+     [
+      "Oh, Bingo, está bien. Un momento.",
+      "Oh, Bingo, it's okay. Wait a second."
+     ],
+     [
+      "Un pájaro.",
+      "A bird."
+     ]
+    ]
+   }
+  ],
+  "XH_bZC8d6dg": [
+   {
+    "from": [
+     "Por favor, que se quede bien."
+    ],
+    "to": [
+     [
+      "Por favor, que se quede. Bien.",
+      "Please let him stay. Fine."
+     ]
+    ]
+   },
+   {
+    "from": [
+     "Solo hace Ah, no le digas el final."
+    ],
+    "to": [
+     [
+      "Solo hace... Ah, no le digas el final.",
+      "She just makes... Oh, don't tell her the ending."
+     ]
+    ]
+   }
+  ]
+ },
+ "wordTimes": {
+  "XLO-DH5jTPM": [
+   [
+    "conduzcas...",
+    1001.8,
+    1002.4
+   ],
+   [
+    "Oye,",
+    1023.0,
+    1023.3
+   ]
+  ]
+ },
+ "words": {
+  "eccjdg2LYM0": {
+   "creo": {
+    "lemma": "creer",
+    "pos": "verb",
+    "note": null,
+    "glosses": {
+     "en": "I think"
+    }
+   },
+   "entendido": {
+    "lemma": "entender",
+    "pos": "verb",
+    "note": null,
+    "glosses": {
+     "en": "understood"
+    }
+   },
+   "han": {
+    "lemma": "haber",
+    "pos": "verb",
+    "note": null,
+    "glosses": {
+     "en": "you have (done)"
+    }
+   },
+   "minutos": {
+    "lemma": "minuto",
+    "pos": "noun",
+    "note": null,
+    "glosses": {
+     "en": "minutes"
+    }
+   },
+   "pasaron": {
+    "lemma": "pasar",
+    "pos": "verb",
+    "note": null,
+    "glosses": {
+     "en": "passed"
+    }
+   },
+   "sea": {
+    "lemma": "ser",
+    "pos": "verb",
+    "note": null,
+    "glosses": {
+     "en": "it is (maybe)"
+    }
+   },
+   "seguro": {
+    "lemma": "seguro",
+    "pos": "adj",
+    "note": null,
+    "glosses": {
+     "en": "safe"
+    }
+   },
+   "suficiente": {
+    "lemma": "suficiente",
+    "pos": "adj",
+    "note": null,
+    "glosses": {
+     "en": "enough"
+    }
+   },
+   "veinte": {
+    "lemma": "veinte",
+    "pos": "noun",
+    "note": null,
+    "glosses": {
+     "en": "twenty"
+    }
+   }
+  },
+  "XLO-DH5jTPM": {},
+  "coND_GOtDjU": {
+   "chris": {
+    "lemma": "Chris",
+    "pos": "noun",
+    "note": "proper noun",
+    "glosses": {
+     "en": "Chris"
+    }
+   }
+  }
+ }
+}

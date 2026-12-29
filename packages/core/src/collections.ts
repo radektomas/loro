@@ -36,10 +36,13 @@ export const COLLECTIONS: readonly Collection[] = [
   // The official channel's whole episodes cut down to five minutes. Picked by
   // reading the captions: whole stories, Latin American dub only.
   { id: 'bob', label: 'SpongeBob', episodes: true, about: 'Silly, short and easy to follow', unit: 'episode' },
+  // Radek, 2026-12-29: "i dont want shorts i want normal episodes, we can cut
+  // them". The official channel's full episodes, each watched in two parts.
+  { id: 'bluey', label: 'Bluey', episodes: true, about: 'A warm family, everyday words', unit: 'episode' },
   // Radek, 2026-12-28: "these longer shows are better for learning". Cases
   // are picked by hand (no abuse, no explicit scenes) and cut into parts.
   { id: 'caso', label: 'Caso Cerrado', episodes: true, about: 'TV court drama. Fast, natural Spanish', unit: 'case', fast: true },
-  // Masha, Bluey and the novelas were shelves here until 2026-09-21. Radek:
+  // Masha and the novelas were shelves here until 2026-09-21. Radek:
   // "in the next update I will just release Peppa Pig — we don't have them
   // yet". A shelf returns when it has episodes to show, not before.
 ];

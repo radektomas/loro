@@ -56,11 +56,16 @@ export type Episode<V extends Video = Video> = {
   parts: V[];
 };
 
+/** The episode a video is, or is a part of. */
+export function episodeIdOf(video: Pick<Video, 'id' | 'clip'>): string {
+  return video.clip?.episodeId ?? video.id;
+}
+
 /** A shelf's list back into episodes, in order. */
 export function groupEpisodes<V extends Video>(videos: readonly V[]): Episode<V>[] {
   const out: Episode<V>[] = [];
   for (const v of videos) {
-    const id = v.clip?.episodeId ?? v.id;
+    const id = episodeIdOf(v);
     const last = out[out.length - 1];
     if (last?.id === id) last.parts.push(v);
     else out.push({ id, title: v.title ?? v.creator, youtubeId: v.youtubeId, parts: [v] });

@@ -46,6 +46,7 @@
  * Zero DB writes. Zero YouTube quota beyond one videos.list call (1 unit).
  */
 
+import { fixNames, fixPhrases } from './lib/captionFixes.mts';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -106,6 +107,27 @@ type EpisodeEntry = EmbedEntry & {
   parts?: { end: number; next?: string }[];
 };
 
+/**
+ * `--sources file.json`: play an episode out of ANOTHER upload of the same
+ * channel. YouTube writes captions per upload, so a compilation can carry a
+ * clean, punctuated track of an episode whose own upload was misheard ("no
+ * quiero ser una loca" for "yo quiero ser una almohada loca", Bluey,
+ * 2026-12-29). The entry keeps the episode's id, title and picture; its
+ * video, clock and captions are the source's, from `start` to `end`.
+ */
+type Source = {
+  video: string;
+  start: number;
+  end: number;
+  /** Misheard phrases: [heard, said]. */
+  fix?: [string, string][];
+};
+type Sources = {
+  sources: Record<string, Source>;
+  /** Names the captions misspell: heard, lowercase → right. */
+  names?: Record<string, string>;
+};
+
 type Options = {
   ids: string[];
   collection: string;
@@ -113,13 +135,14 @@ type Options = {
   dryRun: boolean;
   repair: boolean;
   repairOnly: boolean;
+  sources: Sources;
 };
 
 function usage(msg?: string): never {
   if (msg) console.error(`\n${msg}`);
   console.error(
     '\nUsage: npm run ingest-episodes -- --collection <id> --ids a,b,c ' +
-      '[--budget-usd 1] [--langs en] [--dry-run] [--repair-only] [--no-repair]\n' +
+      '[--budget-usd 1] [--langs en] [--sources file.json] [--dry-run] [--repair-only] [--no-repair]\n' +
       `Collections: ${COLLECTIONS.filter((c) => c.id !== REELS)
         .map((c) => c.id)
         .join(', ')}\n`
@@ -135,6 +158,7 @@ function parseArgs(argv: string[]): Options {
     dryRun: false,
     repair: true,
     repairOnly: false,
+    sources: { sources: {} },
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -160,6 +184,9 @@ function parseArgs(argv: string[]): Options {
       }
       case '--langs':
         setTargetLangs(next().split(',').map((s) => s.trim()));
+        break;
+      case '--sources':
+        o.sources = JSON.parse(readFileSync(next(), 'utf8')) as Sources;
         break;
       case '--dry-run':
         o.dryRun = true;
@@ -245,9 +272,12 @@ const NOT_A_TITLE = [
   /^bob esponja( en espa[nñ]ol)?$/i, /nickelodeon/i,
   /discovery kids/i, /canal oficial/i, /dibujos animados/i, /para ni[nñ]os/i,
   /episodios? completos?/i, /cap[ií]tulos? completos?/i, /^español( latino)?$/i,
+  /^bluey$/i, /^serie \d+$/i,
 ];
 export function episodeTitle(raw: string): string {
   const segments = raw
+    // Bluey's channel types a capital I where it means a pipe.
+    .replace(/\s+I\s+(?=¡)/g, ' | ')
     .split(TITLE_SEPARATOR)
     .map((seg) => seg.replace(/\s*[\(\[][^\)\]]*[\)\]]\s*/g, ' ').trim())
     .filter(Boolean);
@@ -382,7 +412,9 @@ async function main(): Promise<void> {
 
   // One videos.list call for the whole batch: title, channel, duration,
   // embeddable. 1 quota unit.
-  const meta = new Map((await listVideos(options.ids, apiKey)).map((v) => [v.id ?? '', v]));
+  const meta = new Map((
+    await listVideos([...new Set(options.ids.flatMap((id) => [id, options.sources.sources[id]?.video ?? id]))], apiKey)
+  ).map((v) => [v.id ?? '', v]));
 
   let entries = loadCollections();
   const stubs = entries.filter((e) => e.collection === options.collection && isStub(e));
@@ -411,7 +443,9 @@ async function main(): Promise<void> {
       const channelTitle = v.snippet?.channelTitle ?? 'YouTube channel';
       const channelId = v.snippet?.channelId ?? '';
       const duration = parseIsoDuration(v.contentDetails?.duration) ?? 0;
-      const embeddable = v.status?.embeddable !== false;
+      const source = options.sources.sources[id];
+      const playId = source?.video ?? id;
+      const embeddable = meta.get(playId)?.status?.embeddable === true || (!source && v.status?.embeddable !== false);
       console.log(`   ${title}`);
       console.log(
         `   ${channelTitle} · ${Math.floor(duration / 60)}:${String(duration % 60).padStart(2, '0')}` +
@@ -426,10 +460,15 @@ async function main(): Promise<void> {
         continue;
       }
 
-      const { json3, track } = await fetchCaptions(id);
+      const { json3, track } = await fetchCaptions(playId);
       // Same path as json3ToCues(), kept in two steps so a repaired word
       // list can be re-chunked with the identical chunker.
       let words: CueWord[] = splitGlued(expandNumeralTokens(json3ToWords(json3)));
+      if (source) {
+        words = words.filter((w) => w.start >= source.start && w.start < source.end);
+        console.log(`   played from ${playId}, ${source.start}s to ${source.end}s`);
+      }
+      words = fixPhrases(fixNames(words, options.sources.names ?? {}), source?.fix ?? []);
       let cues = groupIntoCues(words);
       let audit = auditCues(cues);
       const describe = (a: Audit) =>
@@ -512,23 +551,25 @@ async function main(): Promise<void> {
 
       const entry: EpisodeEntry = {
         id,
-        youtubeId: id,
+        youtubeId: playId,
         title: episodeTitle(title),
         creator: channelTitle,
         level: estimateLevel(cues),
-        durationSeconds: duration,
+        durationSeconds: source ? Math.round(source.end - source.start) : duration,
         thumbnailUrl: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
         attribution: {
           channelTitle,
           channelUrl: channelId
             ? `https://www.youtube.com/channel/${channelId}`
-            : `https://www.youtube.com/watch?v=${id}`,
-          videoUrl: `https://www.youtube.com/watch?v=${id}`,
+            : `https://www.youtube.com/watch?v=${playId}`,
+          videoUrl: `https://www.youtube.com/watch?v=${playId}`,
           license: 'youtube',
         },
         cues,
         dictionary,
         collection: options.collection,
+        // One part until the cut is chosen by hand.
+        ...(source ? { startAt: source.start, parts: [{ end: source.end }] } : {}),
       };
 
       const existing = entries.findIndex((e) => e.id === id);

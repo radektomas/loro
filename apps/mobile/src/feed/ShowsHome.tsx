@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import { COLLECTIONS, REELS, collectionOf, findCollection } from '@loro/core/collections';
-import { groupEpisodes, nextOnShelf, type Episode } from '@loro/core/episodeParts';
+import { episodeIdOf, groupEpisodes, nextOnShelf, type Episode } from '@loro/core/episodeParts';
 import { feedLevelFor } from '@loro/core/feedRank';
 import { storage } from '@loro/core/storage';
 import type { Video } from '@loro/core/types';
@@ -49,7 +49,8 @@ export function ShowsHome({
       .sort((a, b) => (starting ? 1 : -1) * (Number(a.fast ?? false) - Number(b.fast ?? false)));
   }, [shows]);
   const going = goingOn(shelves.map((s) => s.videos));
-  const mood = (going[0]?.video ?? shelves[0]?.videos[0])?.youtubeId;
+  const first = going[0]?.video ?? shelves[0]?.videos[0];
+  const mood = first && episodeIdOf(first);
 
   /** The episode whose list of parts is up. */
   const [choosing, setChoosing] = useState<Episode<ShowVideo> | null>(null);
@@ -71,7 +72,7 @@ export function ShowsHome({
         {/* The first card's own colours, out of focus, behind the heading. */}
         {mood && (
           <View style={styles.mood} pointerEvents="none">
-            <Art key={mood} youtubeId={mood} size="sddefault" blur={40} />
+            <Art key={mood} episodeId={mood} size="sddefault" blur={40} />
             <Fade id="mood" from={0.45} to={1} />
           </View>
         )}
@@ -219,7 +220,7 @@ function ContinueCard({
       style={({ pressed }) => [{ width }, pressed && styles.pressed]}
     >
       <View style={[styles.thumb, { width }]}>
-        <Art youtubeId={video.youtubeId} size="hq720" />
+        <Art episodeId={episodeIdOf(video)} size="hq720" />
         <View style={styles.thumbShade}>
           <Fade id={`go-${video.id}`} from={0} to={0.8} />
         </View>
@@ -316,7 +317,7 @@ function EpisodeCard({ episode, onPlay, onParts }: { episode: Episode<ShowVideo>
         style={({ pressed }) => pressed && styles.pressed}
       >
         <View style={styles.thumb}>
-          {episode.youtubeId && <Art youtubeId={episode.youtubeId} size="sddefault" />}
+          {episode.youtubeId && <Art episodeId={episode.id} size="sddefault" />}
           {!single && (
             <>
               <View style={styles.thumbShade}>
