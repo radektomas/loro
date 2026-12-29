@@ -51,6 +51,7 @@ export function splitEpisode(video: Video, cuts: readonly PartCut[], startAt = 0
 export type Episode<V extends Video = Video> = {
   id: string;
   title: string;
+  titleEs?: string;
   youtubeId?: string;
   /** One entry for an episode that is watched whole. */
   parts: V[];
@@ -68,7 +69,7 @@ export function groupEpisodes<V extends Video>(videos: readonly V[]): Episode<V>
     const id = episodeIdOf(v);
     const last = out[out.length - 1];
     if (last?.id === id) last.parts.push(v);
-    else out.push({ id, title: v.title ?? v.creator, youtubeId: v.youtubeId, parts: [v] });
+    else out.push({ id, title: v.title ?? v.creator, titleEs: v.titleEs, youtubeId: v.youtubeId, parts: [v] });
   }
   return out;
 }

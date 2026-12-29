@@ -115,6 +115,8 @@ export type Video = {
   /** An episode's own name ("El loro Polly"), for the episode picker. Reels
       have none — the author line is their label. */
   title?: string;
+  /** An episode's own Spanish title, when `title` is Loro's English name for it. */
+  titleEs?: string;
   /**
    * This entry plays one stretch of its YouTube video: a part of a long
    * episode (core/episodeParts.ts). Seconds are the source video's, like the

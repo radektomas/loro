@@ -3,6 +3,7 @@ import collectionData from '../../../../data/collections.json' with { type: 'jso
 import type { Video } from '../types.ts';
 import { splitEpisode, type PartCut } from '../episodeParts.ts';
 import { mapEmbedEntries } from './embedVideos.ts';
+import { EPISODE_TITLES_EN } from './episodeTitles.ts';
 
 /**
  * THE COLLECTIONS FILE — Peppa today, more shows later — kept APART from
@@ -20,6 +21,9 @@ import { mapEmbedEntries } from './embedVideos.ts';
 type ShelfEntry = Parameters<typeof mapEmbedEntries>[0][number] & { startAt?: number; parts?: PartCut[] };
 
 export const collectionVideos: Video[] = (collectionData as unknown as ShelfEntry[]).flatMap((entry) => {
-  const [video] = mapEmbedEntries([entry]);
+  const [mapped] = mapEmbedEntries([entry]);
+  const english = EPISODE_TITLES_EN[mapped.id];
+  const video =
+    english && english !== mapped.title ? { ...mapped, title: english, titleEs: mapped.title } : mapped;
   return entry.parts ? splitEpisode(video, entry.parts, entry.startAt) : [video];
 });

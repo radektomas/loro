@@ -69,6 +69,11 @@ export function PartsSheet<V extends Video>({
           <Text style={styles.title} numberOfLines={2} accessibilityRole="header">
             {episode.title}
           </Text>
+          {episode.titleEs && (
+            <Text style={styles.titleEs} numberOfLines={2}>
+              {episode.titleEs}
+            </Text>
+          )}
           <ScrollView style={styles.list} bounces={false}>
             {episode.parts.map((part, i) => (
               <PartRow
@@ -168,6 +173,7 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     paddingHorizontal: 12,
   },
+  titleEs: { color: 'rgba(242,245,243,0.55)', fontSize: 15, lineHeight: 20, marginBottom: 10, marginTop: -8, paddingHorizontal: 12 },
   list: { flexGrow: 0 },
   row: {
     alignItems: 'center',

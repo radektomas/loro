@@ -353,6 +353,11 @@ function EpisodeCard({ episode, onPlay, onParts }: { episode: Episode<ShowVideo>
         <Text style={[styles.cardTitle, single && styles.cardTitleAlone]} numberOfLines={2}>
           {episode.title}
         </Text>
+        {episode.titleEs && (
+          <Text style={styles.cardTitleEs} numberOfLines={1}>
+            {episode.titleEs}
+          </Text>
+        )}
       </Pressable>
     </View>
   );
@@ -447,6 +452,7 @@ const styles = StyleSheet.create({
   trackFill: { backgroundColor: MINT, height: 4 },
   cardTitle: { color: INK, fontSize: 16, fontWeight: '700', letterSpacing: -0.1, lineHeight: 21 },
   cardTitleAlone: { marginTop: 10 },
+  cardTitleEs: { color: 'rgba(242,245,243,0.55)', fontSize: 14, lineHeight: 19, marginTop: 2 },
 
   summary: { alignItems: 'center', alignSelf: 'flex-start', flexDirection: 'row', gap: 6, minHeight: 38, paddingTop: 4 },
   summaryText: { color: MINT, fontSize: 14, fontVariant: ['tabular-nums'], fontWeight: '700' },
