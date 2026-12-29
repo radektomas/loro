@@ -3,8 +3,6 @@ import { Animated, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimen
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import { COLLECTIONS, REELS, collectionOf, findCollection } from '@loro/core/collections';
 import { episodeIdOf, groupEpisodes, nextOnShelf, type Episode } from '@loro/core/episodeParts';
-import { feedLevelFor } from '@loro/core/feedRank';
-import { storage } from '@loro/core/storage';
 import type { Video } from '@loro/core/types';
 import { subscribeToHomeTab } from '../shell/tabBar';
 import { episodeProgress, lastEpisodeOf, latestWatched } from './episodeProgress';
@@ -41,12 +39,9 @@ export function ShowsHome({
   onReels: () => void;
 }) {
   const shelves = useMemo(() => {
-    const level = feedLevelFor(storage.getStartLevel(), storage.getLevelState().level);
-    const starting = level === 'A1' || level === 'A2';
     return COLLECTIONS.filter((c) => c.episodes)
       .map((c) => ({ ...c, videos: shows.filter((v) => collectionOf(v) === c.id) }))
-      .filter((c) => c.videos.length > 0)
-      .sort((a, b) => (starting ? 1 : -1) * (Number(a.fast ?? false) - Number(b.fast ?? false)));
+      .filter((c) => c.videos.length > 0);
   }, [shows]);
   const going = goingOn(shelves.map((s) => s.videos));
   const first = going[0]?.video ?? shelves[0]?.videos[0];
