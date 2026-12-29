@@ -2178,7 +2178,7 @@ const Slide = memo(function Slide({
             need the channel, the licence and the YouTube link on screen with
             the video. Same row height as before, so the band — and with it
             the player frame — does not change size. */}
-        <View style={styles.bandAuthor}>
+        <View style={[styles.bandAuthor, episodes && styles.bandAuthorEpisodes]}>
           <AuthorLine video={video} quiet />
         </View>
       </View>
@@ -2594,6 +2594,9 @@ const styles = StyleSheet.create({
   /** paddingTop 8 reproduces exactly what the old row's `gap` gave between its
       wrapped lines, so splitting the row did not change the band's height. */
   bandAuthor: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 4 },
+  /** A show's band fills the screen under the video: the channel's link sits at
+      the very bottom, just above the tab bar (Radek, 2026-12-29). */
+  bandAuthorEpisodes: { marginTop: 'auto' },
   level: {
     backgroundColor: 'rgba(94,230,168,0.16)',
     borderRadius: 6,
