@@ -59,14 +59,12 @@ export const MOTIVATION = {
 };
 
 /**
- * WHAT THEY LIKE WATCHING (Radek, 2026-10-06: "every question adds to the
- * user feeling they gave more"). Multi-select, and the promise is exactly
- * what the feed does: it leans that way and still shows everything. Ids are
- * stored (loro.mobile.topics) and match scripts/tag-topics.mts.
+ * THE FEED'S TOPICS. Asked here until 2026-12-29, when the show question took
+ * the slot; they are now only set in Progress, Settings ("Your feed"), which
+ * reads this list. Ids are stored (loro.mobile.topics) and match
+ * scripts/tag-topics.mts.
  */
 export const TOPICS = {
-  title: 'What do you love watching?',
-  body: '',
   options: [
     { id: 'travel', label: 'Travel and places', pill: 'Travel', es: 'los viajes' },
     { id: 'food', label: 'Food', pill: 'Food', es: 'la comida' },
@@ -75,16 +73,37 @@ export const TOPICS = {
     { id: 'funny', label: 'Funny, everyday life', pill: 'Everyday fun', es: 'el humor' },
     { id: 'mind', label: 'Health, sport and mind', pill: 'Health & mind', es: 'la salud' },
   ],
-  cta: 'Continuar',
-  /** How each topic is named when the plan says it back ("more food and travel"). */
-  short: {
-    travel: 'travel',
-    food: 'food',
-    love: 'love and family',
-    money: 'money and work',
-    funny: 'funny everyday stuff',
-    mind: 'health and mind',
-  } as Record<string, string>,
+};
+
+/**
+ * SPANISH THAT BELONGS TO EACH REASON (2026-12-29), drifting above the
+ * question and lighting up with the answer. Six each, keyed on the ids above.
+ */
+export const MOTIVATION_WORDS = [
+  { id: 'travel', words: ['viajar', 'el avión', 'la playa', 'el hotel', 'la maleta', 'el mapa'] },
+  { id: 'people', words: ['mi gente', 'la familia', 'te quiero', 'los amigos', 'la abuela', 'un abrazo'] },
+  { id: 'work', words: ['el trabajo', 'la reunión', 'el equipo', 'el jefe', 'la oficina', 'un café'] },
+  { id: 'culture', words: ['la cultura', 'la música', 'bailar', 'la fiesta', 'el arte', 'la historia'] },
+];
+
+// ------------------------------------------------------------ their show
+
+/**
+ * WHICH SHOW FEELS CLOSEST (Radek, 2026-12-29: "it should be more like which
+ * show you feel the closest, even though it's not doing anything"). It took
+ * the topics question's place. The answer picks the lesson's cover, leads the
+ * plan and goes on the ticket; it changes nothing in the app, so no line here
+ * may say that it does. Ids are the shelves' own (core collections.ts), and
+ * these are personalities, not the shelf's own descriptions.
+ */
+export const SHOW_PICK = {
+  title: 'Which show feels closest to you?',
+  options: {
+    peppa: { name: 'Peppa Pig', about: 'Sweet and simple' },
+    caso: { name: 'Caso Cerrado', about: 'Drama, please' },
+    bob: { name: 'SpongeBob', about: 'Silly all day' },
+    bluey: { name: 'Bluey', about: 'Playful and warm' },
+  },
 };
 
 // ----------------------------------------------------------- 3. self-assess
@@ -103,28 +122,52 @@ export const TOPICS = {
  */
 export const SELF_LEVEL = {
   title: 'How much Spanish do you know already?',
-  body: '',
   options: [
     {
       id: 'zero' as const,
       label: 'I’m starting from zero',
-      body: '',
       es: 'desde cero',
+      note: 'Loro starts you with the easiest clips.',
     },
     {
       id: 'some' as const,
       label: 'I know a bit',
-      body: '',
       es: 'un poco',
+      note: 'Loro picks clips a step above the basics.',
     },
     {
       id: 'confident' as const,
       label: 'I’m fairly comfortable',
-      body: '',
       es: 'bastante',
+      note: 'Loro picks faster, natural Spanish.',
     },
   ],
 };
+
+/**
+ * THE SENTENCE ABOVE THE LEVEL QUESTION: "Yesterday I went to the market with
+ * my grandma and we bought bread, cheese and a whole lot of fruit." The number
+ * is the answer from which a word is caught (0 zero, 1 a bit, 2 comfortable);
+ * 3 stays dark for everyone who has not moved past this screen's levels.
+ */
+export const HEARD: { text: string; from: number }[] = [
+  { text: 'Ayer', from: 2 },
+  { text: 'fui', from: 2 },
+  { text: 'al', from: 1 },
+  { text: 'mercado', from: 0 },
+  { text: 'con', from: 1 },
+  { text: 'mi', from: 0 },
+  { text: 'abuela', from: 1 },
+  { text: 'y', from: 1 },
+  { text: 'compramos', from: 2 },
+  { text: 'pan,', from: 1 },
+  { text: 'queso', from: 1 },
+  { text: 'y', from: 1 },
+  { text: 'un', from: 0 },
+  { text: 'montón', from: 3 },
+  { text: 'de', from: 1 },
+  { text: 'fruta.', from: 0 },
+];
 
 // ------------------------------------------------------- 7b. the lesson
 
@@ -137,29 +180,29 @@ export const SELF_LEVEL = {
  * (see WordLesson's header), so the copy must not say it is waiting there.
  */
 export const LESSON = {
-  steps: ['Tap it', 'It comes back', 'It’s yours'],
-  stepsDone: 'All 3 steps done',
   /** The screen before the lesson. */
   introLoro: { es: '¡Vamos a probar!', en: 'Let’s try it!' },
   introTitle: 'Learn your first word in 30 seconds.',
   introSteps: [
     { head: 'Tap it', body: 'Tap a word you don’t know and save it.' },
     { head: 'It comes back', body: 'Loro brings it back in another video.' },
-    { head: 'It’s yours', body: 'Type it in, and you’ve got it.' },
+    { head: 'It’s yours', body: 'Hear it, type it, and you’ve got it.' },
   ],
   introCta: '¡Vamos!',
   tapTitle: 'Tap the word you don’t know.',
-  tapHint: 'Tap the glowing word. Others show their meaning too.',
+  /** Read out for the video itself, which is tapped to hear the line again. */
+  replay: 'Play it again',
   save: 'Save word',
   saved: '✓ Saved',
   savedBody: 'Loro brings saved words back right before you’d forget them.',
   tapWaiting: 'Tap the glowing word',
+  saveWaiting: 'Save the word',
   tapCta: 'Continuar',
-  backTitle: 'A few videos later, it comes back. Type it in.',
-  placeholder: 'Type the Spanish word',
+  backTitle: 'It comes back. Type what you hear.',
+  /** Without a connection there is nothing to hear. */
+  backTitleSilent: 'Later, it comes back. Type it in.',
+  inputLabel: 'Type the Spanish word for',
   hintPrefix: 'Almost. It starts with',
-  hintTail1: '.',
-  hintTail2: '. Or let Loro show you.',
   reveal: 'Show me',
   backWaiting: 'Type the word above',
   wonTitle: 'That’s how Loro works.',
@@ -203,12 +246,7 @@ export const FREQUENCY = {
     { id: 'daily', label: 'Every day', body: 'About 10 minutes.', minutes: '10', es: 'cada día' },
     { id: 'serious', label: 'As much as I can', body: '20 minutes or more.', minutes: '20+', es: 'mucho' },
   ],
-  /** Under the empty week, before anything is picked. */
-  pickPrompt: 'You can change it anytime.',
   cta: 'Continuar',
-  /** The button until an answer is picked (2026-11-10): it says what is
-      missing instead of sitting there greyed out. */
-  pickCta: 'Pick one above',
   /** Ticked when the screen opens (2026-12-01), so most people only tap
       Continuar. Must be one of the option ids. */
   suggested: 'daily',
@@ -255,12 +293,9 @@ export const FLUENCY_GOAL = {
  * deleted, not disabled.
  *
  * WHAT IT IS NOW — a plan-build loader again, and the difference is that
- * every line it shows is TRUE: the level line is the one the calibration
- * grid derived (or the A1 the zero path writes), the pace line is the
- * frequency option the user tapped two screens ago, and the recall line
- * describes the scheduling the app actually does. The bar paces the reveal;
- * it does not claim computation that is not happening — the plan really is
- * assembled from these answers, this screen just shows the assembly.
+ * every line it shows is TRUE: the shows are the ones on Home, theirs first,
+ * the level is their own answer, and the last two describe what the app does
+ * with a word. The ring paces the reveal; it claims no computation.
  *
  * KEEP IT THAT WAY. No competitor names, no multipliers, no testimonials,
  * and no line on this screen that is not a statement of the user's own
@@ -270,46 +305,24 @@ export const PLAN_BUILD = {
   title: 'Building your plan',
   /** The title once the ring is full. */
   titleDone: 'Your plan is built',
-  /** The checklist's last line: shipped behaviour (the feed brings saved
-      words back as gaps — no training first since 2026-11-24), in six words. */
-  recallShort: 'Words come back before you forget',
-  /** Under point A, whose badge is the derived level. */
-  todayLabel: 'Today',
-  /** Point B's badge. "Fluent" is the user's own stated aim — it is the word
-      the goal screen's question uses — not a promise of outcome; the label
-      under it is the month they picked. */
-  goalBadge: 'Fluent',
-  /** Used only if frequency is somehow unanswered — the screen order makes
-      that unreachable, but a fallback beats rendering "undefined". */
-  paceFallback: 'Paced to fit your routine',
-  /** Restates RESULT's established claim (level-tuned feed that moves with
-      you) — it introduces no new promise. */
-  clips: 'Real clips at your level, and the feed moves up as you do',
-  recall: 'Saved words return right before they slip away',
+  /**
+   * WHAT THEY GET (Radek, 2026-12-29: "so user sees what he's getting from
+   * Loro"). Four lines, each true of the app as it ships: the shows are on
+   * Home, the level is their answer, any word opens on a tap, saved words
+   * come back as gaps. The first is built from their show (steps.tsx).
+   */
+  more: 'and more',
+  level: 'Real Spanish at your level,',
+  tap: 'Any word explained in one tap',
+  recall: 'Words come back before you forget',
   /**
    * The sum line: their pace × their window, as hours. Arithmetic on the
    * user's own two answers, rounded and hedged with "about" — the one kind
    * of number this screen is allowed (see the block comment above). It says
    * what the plan ADDS UP TO, never what it guarantees.
    */
-  totalLead: 'At your pace, that adds up to',
   totalUnit: 'hours',
   totalBodyPrefix: 'of real Spanish between now and ',
-  /**
-   * The verdict under the number — coaching on the SIZE OF THE COMMITMENT,
-   * chosen by hour tier (see PLAN_VERDICT_* in steps.tsx). These may advise
-   * and encourage; what they must never do is promise an outcome. "You will
-   * be like a native" was the requested high line and is deliberately not
-   * here — it is a performance guarantee nothing measures, the same species
-   * of claim as the deleted 2x chart. The shipped lines stay on the honest
-   * side: a recommendation, an assessment of feasibility, a description of
-   * exposure.
-   */
-  verdictLow:
-    'Honestly? That’s light for fluency. Even one more session a week would move this number a lot.',
-  verdictMid: 'That’s a real runway. At your pace, this goal is very doable.',
-  verdictHigh:
-    'That’s immersion territory. Live with this much Spanish and it stops sounding foreign.',
   cta: 'Continuar',
 };
 
@@ -333,18 +346,6 @@ export const PLAN_READY = {
   gloss: 'congratulations',
   /** Under the title, above the boarding pass. */
   sub: 'Your plan is ready. Here’s your ticket.',
-  /** Followed by the date. */
-  targetPrefix: 'Your plan is ready, and it points at one date: fluent by ',
-  /** Row 1 body, after the pace line. Prefixed with the plan's number. */
-  goalBody: ' words a day is the goal. The streak keeps score, and one freeze a week means a busy day never costs you.',
-  /** Row 2, when no reason was picked. */
-  whyFallback: 'For you',
-  whyTail: 'Real clips, so what you learn is the Spanish people actually speak.',
-  /** Row 3, after "Starting at <level>". */
-  clips: 'Clips at your level from day one, and the feed moves up as you do.',
-  /** Row 4. */
-  recallHead: 'Nothing you learn slips away',
-  recall: 'The words you save come back in your videos as gaps to fill, until they are yours.',
   cta: '¡Vamos!',
 };
 
@@ -456,7 +457,7 @@ export const HANDOFF = {
 // ----------------------------------------------------------- Loro says
 
 /**
- * LORO'S LINES ON THE QUESTION SCREENS (LoroSays.tsx, 2026-10-27). `open`
+ * LORO'S LINES ON THE QUESTION SCREENS (scene/Panel.tsx Say). `open`
  * is what he says on arrival; each answer id gets a reaction, shown for
  * the last option tapped. Spanish first, its English under it: every line
  * is a phrase people really say, so the questions teach too. Keyed on the
@@ -476,17 +477,10 @@ export const LORO_LINES = {
     some: { es: '¡Muy bien!', en: 'Very good!' },
     confident: { es: '¡Genial!', en: 'Great!' },
   },
-  topics: {
-    open: { es: '¿Qué te gusta ver?', en: 'What do you like watching?' },
-    travel: { es: '¡A la aventura!', en: 'Off on an adventure!' },
-    food: { es: '¡Qué rico!', en: 'Yum!' },
-    love: { es: '¡Ay, el amor!', en: 'Ah, love!' },
-    money: { es: '¡Dinero, dinero!', en: 'Money, money!' },
-    funny: { es: '¡Jajaja!', en: 'Hahaha!' },
-    mind: { es: '¡Mente sana!', en: 'Healthy mind!' },
+  show: {
+    open: { es: '¿Con cuál te identificas?', en: 'Which one is you?' },
   },
   frequency: {
-    open: { es: '¿Cuánto tiempo tienes?', en: 'How much time do you have?' },
     light: { es: '¡Poco a poco!', en: 'Little by little!' },
     daily: { es: '¡Cada día un poco!', en: 'A little every day!' },
     serious: { es: '¡Así se hace!', en: 'That’s the spirit!' },

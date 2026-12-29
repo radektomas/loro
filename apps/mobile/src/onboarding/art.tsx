@@ -606,7 +606,7 @@ export function TypingMock({
   const wordStyle = { fontSize: size, lineHeight: size + 8 };
   return (
     <View style={[styles.typing, !bar && styles.typingSlim, !frame && styles.typingBare]}>
-      <View style={styles.typingLine}>
+      <View style={[styles.typingLine, !frame && styles.typingLineBare]}>
         {before.map((w, i) => (
           <Text key={`b${i}`} style={[styles.typingWord, wordStyle]}>
             {w}
@@ -942,6 +942,8 @@ const styles = StyleSheet.create({
   /** Inside something else: no card of its own. */
   typingBare: { backgroundColor: 'transparent', borderWidth: 0, marginTop: 0, padding: 0 },
   typingLine: { alignItems: 'flex-end', flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  /** In a sentence of its own size, the rows sit like lines of text. */
+  typingLineBare: { columnGap: 7, rowGap: 0 },
   typingWord: { color: TEXT, fontSize: 22, fontWeight: '700', lineHeight: 30 },
   typingSlot: { alignItems: 'center' },
   typingGloss: { color: rgba(ACCENT, 0.6), fontSize: 12, fontWeight: '600', marginBottom: 2 },

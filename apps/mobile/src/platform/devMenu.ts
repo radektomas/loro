@@ -17,6 +17,7 @@ import { setDevPaywallStyle, setDevPaywallVariant } from './remoteFlags';
 import { devRestartTour } from '../tour/tour';
 import { DEV_ARRIVAL_WALL_KEY, endFreePass } from '../paywall/freePass';
 import { DEV_SHOW_PAYWALL_FEEDBACK_KEY } from '../paywall/PaywallFeedback';
+import { setDevOnboarding } from '../onboarding/flow';
 import { mmkv, storageDriver } from './storage';
 
 /**
@@ -105,6 +106,16 @@ function publish(items: MenuItem[]): void {
   }
 }
 
+/** Opens the one-page wall on the next load, over whatever this device has
+    been pinned to before. Wipes nothing. */
+function pinOnePageWall(): void {
+  setDevPaywallVariant('hard');
+  setDevPaywallStyle('single');
+  storageDriver.local.removeItem(DEV_ARRIVAL_WALL_KEY);
+  storageDriver.local.setItem('loro.mobile.freePassEnded', 'launch');
+  setDevPaywallForced(true);
+}
+
 export function installDevMenu(): void {
   if (!__DEV__ || installed) return;
   installed = true;
@@ -142,6 +153,35 @@ export function installDevMenu(): void {
    * that no longer exists.
    */
   publish([
+    /* Radek, 2026-12-29: "add a button into the dev menu like NEWWWW
+       PAYWALL". None of the three wipes anything. */
+    {
+      name: 'NEWWWW PAYWALL',
+      run: () => {
+        setDevOnboarding(false);
+        // A device that never finished the flow would open on it instead.
+        storage.setOnboarded();
+        pinOnePageWall();
+        DevSettings.reload();
+      },
+    },
+    {
+      name: 'NEWWWW ONBOARDING (then the new paywall)',
+      run: () => {
+        setDevOnboarding(true);
+        pinOnePageWall();
+        DevSettings.reload();
+      },
+    },
+    {
+      name: 'NEWWWW · back to the app',
+      run: () => {
+        setDevOnboarding(false);
+        storage.setOnboarded();
+        setDevPaywallForced(false);
+        DevSettings.reload();
+      },
+    },
     /** FIRST, so it is the first thing the menu shows (Radek, 2026-09-18:
         "so i can see it right away and not search it like a crazy man").
         Open the Feed tab, then tap. */

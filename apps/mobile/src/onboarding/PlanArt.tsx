@@ -30,7 +30,7 @@ import { BRAND } from './brand';
  * PlanReady: "the colourful squares don't make any sense". The plan is a
  * BOARDING PASS for the trip the app already is (Madrid first, thirty
  * cities on): from their level today to fluent by their month, with pace,
- * focus, why and the first stop as the pass's fields, stamped ready.
+ * their show, why and the first stop as the pass's fields.
  */
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
@@ -103,7 +103,7 @@ export type PassFields = {
   to: string;
   toDate: string;
   pace: string;
-  focus: string;
+  show: string;
   why: string;
   firstStop: string;
 };
@@ -189,7 +189,7 @@ export function BoardingPass({ fields, active }: { fields: PassFields; active: b
 
       <View style={styles.grid}>
         <Field label="PACE" value={fields.pace} />
-        <Field label="FOCUS" value={fields.focus} />
+        <Field label="YOUR SHOW" value={fields.show} />
         <Field label="WHY" value={fields.why} />
         <Field label="FIRST STOP" value={fields.firstStop} />
       </View>

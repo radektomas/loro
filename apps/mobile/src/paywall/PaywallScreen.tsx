@@ -21,23 +21,24 @@ import type {
 import { DeleteAccountCard } from '../auth/DeleteAccountCard';
 import { SignInCard } from '../auth/SignInCard';
 import { BRAND } from '../onboarding/brand';
-import { Backdrop, IconTile, TypingMock } from '../onboarding/art';
+import { SOFT } from '../onboarding/scene/Panel';
+import { Backdrop, TypingMock } from '../onboarding/art';
 import { getCatalog } from '@loro/core/catalog';
 import { collectionVideos } from '@loro/core/catalog/collectionVideos';
 import { storage } from '@loro/core/storage';
-import { TRIP, buildRoadmap, citySize, splitCities, tripStop, withLevelKnown } from '@loro/core/roadmap';
+import { buildRoadmap, citySize, splitCities, tripStop, withLevelKnown } from '@loro/core/roadmap';
 import { cleanWord } from '@loro/core/dictionary';
 import { KNOWN_BOX } from '@loro/core/srs';
 import { episodeIdOf } from '@loro/core/episodeParts';
 import { DemoIntro, paywallDemoDue } from './DemoIntro';
 import { EXIT_OFFERING_ID, ExitOffer } from './ExitOffer';
+import { OnePage } from './OnePage';
+import { devSamplePlans } from './devPrices';
 import { PaywallFeedback, markPaywallFeedbackAsked, paywallFeedbackDue, takeDevPaywallFeedback } from './PaywallFeedback';
-import { getPlan, type Plan } from '../progress/plan';
 import { devReleaseForcedPaywall, getPackageTypes, getPurchasesApi } from '../platform/purchases';
 import { track } from '../platform/analytics';
 import {
   ACCENT,
-  CARD,
   GROUND,
   MUTED,
   ON_ACCENT,
@@ -141,24 +142,6 @@ function perMonthLabel(product: PurchasesStoreProduct): string | null {
     }).format(value);
   } catch {
     return `${value.toFixed(2)} ${product.currencyCode}`;
-  }
-}
-
-/**
- * The plan as one line, the way the user would say it. "as much as you can"
- * is the serious option's label and reads as a shrug here, so that plan is
- * stated as its numbers, every day — which is what it is.
- */
-function planLine(plan: Plan): string {
-  const words = `${plan.wordsPerDay} words a day`;
-  switch (plan.pace) {
-    case 'light':
-      return `${words}, a few times a week`;
-    case 'daily':
-    case 'serious':
-      return `${words}, every day`;
-    default:
-      return words;
   }
 }
 
@@ -297,7 +280,7 @@ const REVIEW_GAP = REVIEW_PAD;
  * share one height, the tallest review's, so nothing under the strip moves. VoiceOver reads every review
  * from the strip's label instead of chasing the motion.
  */
-function ReviewStrip({ big, tight }: { big: boolean; tight: boolean }) {
+function ReviewStrip({ big, tight, airy }: { big: boolean; tight: boolean; airy: boolean }) {
   const reduced = useReducedMotion();
   const strip = useRef<ScrollView>(null);
   const [width, setWidth] = useState(0);
@@ -324,7 +307,7 @@ function ReviewStrip({ big, tight }: { big: boolean; tight: boolean }) {
     offsets.reduce((best, o, i) => (Math.abs(o - x) < Math.abs(offsets[best] - x) ? i : best), 0);
   return (
     <View
-      style={[styles.reviewStrip, big && styles.reviewStripBig, tight && styles.reviewStripTight]}
+      style={[styles.reviewStrip, big && styles.reviewStripBig, tight && styles.reviewStripTight, airy && styles.reviewStripAiry]}
       onLayout={(e) => setWidth(Math.round(e.nativeEvent.layout.width))}
       accessible
       accessibilityLabel={REVIEWS.map(reviewLabel).join('. ')}
@@ -608,16 +591,21 @@ export function PaywallScreen({
       of Loro's bubble and the three benefit lines. */
   const [note] = useState(() => !arrived && getPaywallStyle() === 'note');
   const still = arrived || !multi;
+  /** The one-page wall as everyone gets it (OnePage.tsx). */
+  const onePage = still && !arrived && !note;
   const [viewportH, setViewportH] = useState(0);
-  const [contentH, setContentH] = useState(0);
   const [tight, setTight] = useState(false);
   const [innerH, setInnerH] = useState(0);
   /** Room the page has: the scroll view minus its own top and bottom padding. */
   const room = viewportH - (insets.top + (arrived ? 8 : 16)) - 12;
   const fit = still && tight && innerH > 0 && room > 0 ? Math.min(1, room / innerH) : 1;
   useEffect(() => {
-    if (still && !tight && viewportH > 0 && contentH > viewportH + 1) setTight(true);
-  }, [still, tight, viewportH, contentH]);
+    // Measured on the page itself, not the scroll view's content: that is
+    // stretched to the old viewport for a moment when the prices arrive.
+    if (still && !tight && viewportH > 0 && innerH > room + 1) setTight(true);
+  }, [still, tight, viewportH, innerH, room]);
+  /** The one-page wall sits in the middle of the room it has. */
+  const drop = onePage && fit === 1 && innerH > 0 ? Math.max(0, (room - innerH) / 2) : 0;
   useEffect(() => {
     if (!arrived) return;
     void getPermissionState().then((s) => setRemindable(s === 'granted'));
@@ -675,15 +663,24 @@ export function PaywallScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /** Dev only: the plans on screen are stand-ins (devPrices.ts). */
+  const [sample, setSample] = useState(false);
   const loadOfferings = useCallback(() => {
     setOffer({ status: 'loading' });
+    const fail = () => {
+      const plans = devSamplePlans();
+      if (!plans) return setOffer({ status: 'error' });
+      setSample(true);
+      setOffer({ status: 'ready', packages: plans });
+      setSelectedId(defaultPackage(plans).identifier);
+    };
     const api = getPurchasesApi();
     if (!api) {
       // No native module: the gate is already open (purchases.ts fails open),
       // so this screen should not be mounted at all. Fail visibly rather than
       // throwing.
       track('paywall_offerings_failed', { reason: 'no_native_module' });
-      setOffer({ status: 'error' });
+      fail();
       return;
     }
     void api.getOfferings()
@@ -692,7 +689,7 @@ export function PaywallScreen({
         if (packages.length === 0) {
           console.warn('[loro] current offering is empty');
           track('paywall_offerings_failed', { reason: 'empty_offering' });
-          setOffer({ status: 'error' });
+          fail();
           return;
         }
         setOffer({ status: 'ready', packages });
@@ -715,7 +712,7 @@ export function PaywallScreen({
          * pay, so a spike here is a revenue outage, not a pricing problem.
          */
         track('paywall_offerings_failed', { reason: 'fetch_failed' });
-        setOffer({ status: 'error' });
+        fail();
       });
   }, []);
 
@@ -734,6 +731,8 @@ export function PaywallScreen({
   const purchase = useCallback(async (chosen?: PurchasesPackage) => {
     const selected = chosen ?? selectedPkg;
     if (!selected || busy) return;
+    // Nothing to buy behind stand-in plans: the button just goes in.
+    if (sample) return devReleaseForcedPaywall();
     /** Bought through the exit offer, not the wall's own plans. */
     const viaExit = chosen !== undefined && chosen === exitPkg;
     setBusy('purchase');
@@ -826,7 +825,7 @@ export function PaywallScreen({
     } finally {
       setBusy(null);
     }
-  }, [selectedPkg, busy, exitPkg, openExit]);
+  }, [selectedPkg, busy, sample, exitPkg, openExit]);
 
   const restore = useCallback(async () => {
     if (busy) return;
@@ -912,7 +911,6 @@ export function PaywallScreen({
         // below). The multi-page wall still scrolls if it has to.
         scrollEnabled={!still}
         onLayout={still ? (e) => setViewportH(e.nativeEvent.layout.height) : undefined}
-        onContentSizeChange={still ? (_w, h) => setContentH(h) : undefined}
       >
         {/* FIT, DON'T SCROLL (Radek, 2026-10-08: "you would need to scroll
             to see all that, I don't want that"). Tight sizes first; if the
@@ -926,7 +924,7 @@ export function PaywallScreen({
               ? { transform: [{ scale: fit }], transformOrigin: 'top center' }
               : multi
                 ? styles.pageFill
-                : undefined
+                : { marginTop: drop }
           }
         >
         {/* THE SALE, in this order: their plan (the answers they just gave,
@@ -949,20 +947,12 @@ export function PaywallScreen({
           <>
             <Text style={styles.title}>Real Spanish, the way people actually speak it</Text>
           </>
+        ) : onePage ? (
+          <OnePage words={words} tight={tight} />
         ) : (
-          <>
-            <Text style={styles.title}>Your plan is ready</Text>
-            {/* The note arm keeps the title only (Radek, 2026-12-07: "take
-                away the A1, 5 words a day bubbles"). */}
-            {!note && <View style={styles.chips}>
-              <View style={[styles.chip, styles.chipAccent]}>
-                <Text style={styles.chipAccentText}>{storage.getStartLevel() ?? 'A1'}</Text>
-              </View>
-              <View style={styles.chip}>
-                <Text style={styles.chipText}>{planLine(getPlan())}</Text>
-              </View>
-            </View>}
-          </>
+          /* The note arm keeps the title only (Radek, 2026-12-07: "take
+             away the A1, 5 words a day bubbles"). */
+          <Text style={styles.title}>Your plan is ready</Text>
         )}
         {/* THREE COUNTED NUMBERS on the value page (Radek: "half of the page
             is empty … put something more"). Each is read off the device. */}
@@ -986,7 +976,7 @@ export function PaywallScreen({
             the wall must fit one screen (Radek: "I don't want any
             scrolling"). */}
 
-        {offer.status === 'loading' && (
+        {offer.status === 'loading' && !onePage && (
           <View style={styles.stateBox}>
             <ActivityIndicator color={ACCENT} />
           </View>
@@ -1001,25 +991,21 @@ export function PaywallScreen({
           </View>
         )}
 
-        {/* THE MECHANIC, IN ONE STRIP: the line with the word lit, and the
-            saved tag it becomes — the same picture the how-it-works screen
-            opens on. (A drawn clip with Loro saying "¡Hola!" stood here for
-            an hour; Radek: "I don't want that banner".) */}
         {/* LORO SAYS THE OWNER'S LINE, and the last word arrives the way a
             blank does in the app: letter by letter, then green (Radek,
             2026-09-22: "the mascot saying in a bubble 'we want you to try
-            Loro for free', and the free will be like esta is now"). */}
-        {!arrived && !note && (!multi || page === 3) && (
-        <View style={[styles.hero, multi && styles.heroBig, tight && styles.heroTight]}>
+            Loro for free', and the free will be like esta is now"). The
+            one-page wall says it without the bubble (OnePage.tsx). */}
+        {multi && page === 3 && (
+        <View style={[styles.hero, styles.heroBig]}>
           <Image
             source={BRAND.parrot}
-            style={multi ? styles.heroParrotBig : tight ? styles.heroParrotTight : styles.heroParrot}
+            style={styles.heroParrotBig}
             resizeMode="contain"
             accessibilityRole="image"
             accessibilityLabel="Loro the parrot"
           />
-          <View style={[styles.bubble, multi && styles.bubbleBig]}>
-            {!multi && <View style={styles.bubbleTail} />}
+          <View style={[styles.bubble, styles.bubbleBig]}>
             <TypingMock
               before={['We', 'want', 'you', 'to', 'try', 'Loro', 'for']}
               answer="free"
@@ -1028,42 +1014,18 @@ export function PaywallScreen({
               isCurrent
               bar={false}
               frame={false}
-              size={multi ? 26 : 18}
+              size={26}
             />
           </View>
         </View>
         )}
 
-        {/* WHAT THAT BUYS — three lines, each a shipped fact. Not on the
-            arrival wall (Radek, 2026-10-08: "put the real clips and Peppa
-            Pig away"): there their words and the review carry it. */}
-        {/* Not on the multi wall's value page any more: two numbers and
-            the review carry it (2026-10-27). */}
         {/* THE NOTE ARM (2026-12-07): the team's note instead of the bubble
             and the three lines. Everything else on the wall is the same. */}
         {note && <TeamNote trial={trial} tight={tight} />}
-        {!arrived && !multi && !note && (
-          <View style={[styles.benefits, multi && styles.benefitsBig, tight && styles.benefitsTight]}>
-            <View style={styles.benefit}>
-              <IconTile glyph="▶︎" tint="sky" size={multi ? 42 : 34} />
-              <Text style={[styles.benefitText, multi && styles.benefitTextBig]}>Real clips at your level, from real people</Text>
-            </View>
-            <View style={styles.benefit}>
-              <IconTile glyph="✓" tint="mint" size={multi ? 42 : 34} />
-              <Text style={[styles.benefitText, multi && styles.benefitTextBig]}>Every word you save comes back until it sticks</Text>
-            </View>
-            <View style={styles.benefit}>
-              <IconTile glyph="★︎" tint="amber" size={multi ? 42 : 34} />
-              <Text style={[styles.benefitText, multi && styles.benefitTextBig]}>
-                {multi ? `One trip from Madrid across ${new Set(TRIP.map((t) => t.country)).size} Spanish-speaking countries` : `${words.toLocaleString('en-US')}+ Spanish words, every one tappable`}
-              </Text>
-            </View>
-          </View>
-        )}
-
         {/* WHAT PEOPLE SAID — see REVIEWS and ReviewStrip. Out of the
             arrival the first one sits in Loro's bubble instead (ArrivedHead). */}
-        {!arrived && (!multi || page === 2) && <ReviewStrip big={multi} tight={tight} />}
+        {!arrived && (!multi || page === 2) && <ReviewStrip big={multi} tight={tight} airy={onePage && !tight} />}
         </Animated.View>
 
         </View>
@@ -1118,6 +1080,15 @@ export function PaywallScreen({
         )}
         {/* The value page's only button: on to the price. */}
         {!showPrice && <PrimaryButton label="Continuar" onPress={() => setPage(3)} />}
+        {/* THE PRICES' PLACE WHILE THEY LOAD, so the page does not jump when
+            they arrive: the button, its terms and the other plan. */}
+        {onePage && offer.status === 'loading' && (
+          <View style={styles.footerWait}>
+            <View style={[styles.cta, styles.ctaWait]}>
+              <ActivityIndicator color={ACCENT} />
+            </View>
+          </View>
+        )}
         {/* The owner's line, right above the button it belongs to. */}
         {showPrice && selected && (
           <Pressable
@@ -1198,6 +1169,7 @@ export function PaywallScreen({
           )}
         </View>
         <LegalLinks />
+        {sample && <Text style={styles.sample}>DEV · sample prices</Text>}
       </View>
 
       {/* THE ✕ (Radek, 2026-10-27, after Toneadapt): on the price page
@@ -1373,19 +1345,6 @@ const styles = StyleSheet.create({
   planTrial: { color: MUTED, fontSize: 13, fontWeight: '800' },
   planTrialOn: { color: ACCENT },
   ctaCalm: { color: ACCENT, fontSize: 13, fontWeight: '700', marginTop: 8, textAlign: 'center' },
-  // ---- the plan as chips ----
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center', marginTop: 12 },
-  chip: {
-    backgroundColor: 'rgba(242,245,243,0.08)',
-    borderColor: 'rgba(242,245,243,0.12)',
-    borderRadius: 999,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  chipText: { color: TEXT, fontSize: 13, fontWeight: '700' },
-  chipAccent: { backgroundColor: 'rgba(94,230,168,0.16)', borderColor: 'rgba(94,230,168,0.4)' },
-  chipAccentText: { color: ACCENT, fontSize: 13, fontWeight: '800' },
   // ---- the team note (the 'note' arm) ----
   note: {
     backgroundColor: '#f4f6f2',
@@ -1425,10 +1384,7 @@ const styles = StyleSheet.create({
   noteLogo: { height: 32, width: 65 },
   noteLogoTight: { height: 26, width: 52 },
 
-  // ---- the demo and the benefits ----
-  benefits: { gap: 10, marginTop: 18 },
-  benefitsBig: { gap: 16, marginTop: 26 },
-  benefitTextBig: { fontSize: 16.5, lineHeight: 22 },
+  // ---- the demo ----
   pageFill: { flexGrow: 1, justifyContent: 'center' },
   stats: { flexDirection: 'row', gap: 12, marginTop: 34 },
   stat: {
@@ -1442,8 +1398,6 @@ const styles = StyleSheet.create({
   },
   statNum: { color: ACCENT, fontSize: 36, fontWeight: '900', letterSpacing: -1 },
   statLabel: { color: TEXT, fontSize: 14, fontWeight: '700', marginTop: 4 },
-  benefit: { alignItems: 'center', flexDirection: 'row', gap: 10 },
-  benefitText: { color: TEXT, flex: 1, fontSize: 14, fontWeight: '600', lineHeight: 19 },
   // ---- the review ----
   /** Loro's gold, kept for the arrival wall's bubble (ArrivedHead). */
   reviewStars: { color: '#ffc44d', fontSize: 18, letterSpacing: 2 },
@@ -1476,15 +1430,12 @@ const styles = StyleSheet.create({
   reviewStripBig: { marginTop: 18 },
   /** The one-page wall on a phone too short for it (see `still`). */
   reviewStripTight: { marginTop: 12 },
-  heroTight: { marginTop: 10 },
-  heroParrotTight: { height: 78, width: 52 },
-  benefitsTight: { gap: 7, marginTop: 12 },
+  reviewStripAiry: { marginTop: 28 },
   reviewDots: { flexDirection: 'row', gap: 5 },
   reviewDot: { backgroundColor: 'rgba(235,235,245,0.25)', borderRadius: 3, height: 6, width: 6 },
   reviewDotOn: { backgroundColor: '#ffc44d', width: 16 },
   // ---- Loro and the bubble ----
   hero: { alignItems: 'flex-end', flexDirection: 'row', gap: 10, marginTop: 18 },
-  heroParrot: { height: 96, width: 64 },
   heroBig: { alignItems: 'center', flexDirection: 'column-reverse', gap: 4, marginTop: 56 },
   bubbleBig: { alignSelf: 'stretch', borderBottomLeftRadius: 18, flex: 0, marginBottom: 0, paddingHorizontal: 20, paddingVertical: 18 },
   heroParrotBig: { height: 190, width: 128 },
@@ -1557,12 +1508,10 @@ const styles = StyleSheet.create({
       shape, grey, so it reads as a real choice rather than a footnote. */
   switchPlan: {
     alignItems: 'center',
-    backgroundColor: CARD,
-    borderColor: 'rgba(242,245,243,0.12)',
-    borderRadius: 16,
-    borderWidth: 1,
+    backgroundColor: SOFT,
+    borderRadius: 18,
     justifyContent: 'center',
-    marginTop: 10,
+    marginTop: 4,
     minHeight: 48,
     paddingHorizontal: 14,
   },
@@ -1582,12 +1531,15 @@ const styles = StyleSheet.create({
   cta: {
     alignItems: 'center',
     backgroundColor: ACCENT,
-    borderRadius: 16,
+    borderRadius: 18,
     justifyContent: 'center',
-    minHeight: 54,
+    minHeight: 56,
   },
   ctaDim: { opacity: 0.7 },
-  ctaText: { color: ON_ACCENT, fontSize: 17, fontWeight: '800' },
+  sample: { color: '#ffc46b', fontSize: 11, fontWeight: '700', textAlign: 'center' },
+  ctaWait: { backgroundColor: SOFT },
+  footerWait: { height: 168 },
+  ctaText: { color: ON_ACCENT, fontSize: 18, fontWeight: '800', letterSpacing: -0.2 },
   ctaLead: {
     color: TEXT,
     fontSize: 15,

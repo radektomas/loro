@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { HookHero } from './HookHero';
 import { LessonIntroStep, TapWordStep, WordBackStep } from './WordLesson';
-import { FrequencyPicker } from './FrequencyPicker';
-import { LoroSays } from './LoroSays';
-import { MotiveGrid, MotiveTile, PillCloud, TopicPill } from './PickCards';
+import { LESSONS } from './scene/moments';
+import { PaceAnswers, PaceWeek } from './PacePicker';
 import { BoardingPass, PlanCheck, PlanRing } from './PlanArt';
 import { TRIP } from '@loro/core/roadmap';
-import { Image, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
+  cancelAnimation,
   runOnJS,
   useAnimatedReaction,
   useAnimatedStyle,
@@ -21,41 +21,29 @@ import Animated, {
 import type { Level, SelfLevel } from '@loro/core/types';
 import { getCatalog } from '@loro/core/catalog';
 import { storage } from '@loro/core/storage';
-import {
-  ACCENT,
-  CARD,
-  Body,
-  ChoiceCard,
-  MUTED,
-  ON_ACCENT,
-  PrimaryButton,
-  Screen,
-  TEXT,
-  Title,
-} from './chrome';
+import { ACCENT, CARD, Body, MUTED, ON_ACCENT, PrimaryButton, Screen, TEXT, Title } from './chrome';
 import { BRAND } from './brand';
-import {
-  BarsIcon,
-  IconTile,
-  type Tint,
-} from './art';
 import {
   FLUENCY_GOAL,
   FREQUENCY,
   HANDOFF,
+  HEARD,
   HOOK,
   LORO_LINES,
   MOTIVATION,
+  MOTIVATION_WORDS,
   PAYWALL,
-  TOPICS,
   PLAN_BUILD,
   PLAN_READY,
   SELF_LEVEL,
+  SHOW_PICK,
 } from './copy';
+import { AnswerRow, CAP, Panel, Rise, Say, SceneButton, SceneTitle, useScene } from './scene/Panel';
+import { DriftingWords, FlipTile, HeardSentence } from './scene/QuestionArt';
+import { SHELF, showSlot, type ShowId } from './scene/layout';
 import { planFor } from '../progress/plan';
 import { PAYWALL_ENABLED, olog, setFrequency, setMotivation } from './flow';
 import { TasteStep } from './TasteStep';
-import { setLikedTopics } from '../feed/topics';
 import { tasteAvailable } from './taste';
 
 /**
@@ -86,8 +74,9 @@ import { tasteAvailable } from './taste';
 export type FlowState = {
   /** Several allowed, so an array. Empty means unanswered. */
   motivation: string[];
-  /** What they like watching — several allowed; the feed leans that way. */
-  topics: string[];
+  /** The show they feel closest to. Shown back to them, never stored: it
+      picks the lesson's cover and goes on the plan and the ticket. */
+  show: ShowId | null;
   selfLevel: SelfLevel | null;
   derived: Level | null;
   frequency: string | null;
@@ -99,7 +88,7 @@ export type FlowState = {
 
 export const INITIAL_FLOW: FlowState = {
   motivation: [],
-  topics: [],
+  show: null,
   selfLevel: null,
   derived: null,
   frequency: null,
@@ -117,9 +106,8 @@ export type StepProps = {
   /**
    * Is this the screen ON STAGE right now?
    *
-   * EVERY STEP IS MOUNTED AT ONCE — they sit side by side in the host's row
-   * (Onboarding.tsx), which is what makes a transition one transform instead
-   * of a mount. That is free for a static screen and wrong for a moving one:
+   * EVERY STEP IS MOUNTED AT ONCE — they are stacked in the host
+   * (Onboarding.tsx), so no transition ever waits for a mount. That is free for a static screen and wrong for a moving one:
    * an intro animation would play to an empty room and be over before the user
    * arrived, and a timed screen would run its clock from five screens away.
    *
@@ -146,8 +134,8 @@ export type StepProps = {
 export type StepId =
   | 'hook'
   | 'motivation'
-  | 'topics'
   | 'selfLevel'
+  | 'show'
   | 'lessonIntro'
   | 'tapWord'
   | 'wordBack'
@@ -168,34 +156,38 @@ const SELF_LEVEL_START: Record<SelfLevel, Level> = {
 
 // ------------------------------------------------------------------ 1. hook
 
+/**
+ * FITS THE WINDOW, NEVER SCROLLS (Radek: "the first page cannot be able to
+ * scroll"). The wall of shows fills whatever the logo, the lyrics and the
+ * button leave above them (scene/Wall.tsx).
+ */
 function HookStep({ next, isCurrent }: StepProps) {
-  /**
-   * FITS THE WINDOW, NEVER SCROLLS (Radek: "the first page cannot be able
-   * to scroll"). Logo, title, body, button and chrome are known heights, so
-   * the lyrics take what is left, between a floor that still shows three
-   * lines and a ceiling that keeps them from drifting apart.
-   *
-   * THE DRAWN PHONE IS GONE (Radek, 2026-10-27: "the weird screen is
-   * horrible"). The sun, the hill and Loro inside a fake video said "app
-   * for kids"; Spanish lines rolling like lyrics, each one lit and
-   * explained, say what the app does to a sentence. See HookHero.
-   */
-  const { height } = useWindowDimensions();
-  const fixed = 56 + 64 + 92 + 52 + 100 + 60 + 24; // logo, title, body, footer, chrome, paddings
-  const heroHeight = Math.max(230, Math.min(400, height - fixed));
+  const { size, perch } = useScene();
   return (
-    <Screen footer={<PrimaryButton label={HOOK.cta} onPress={next} />}>
-      <Image
-        source={BRAND.logo}
-        style={styles.logo}
-        resizeMode="contain"
-        accessibilityRole="image"
-        accessibilityLabel="Loro"
-      />
-      <HookHero active={isCurrent} height={heroHeight} />
-      <Text style={styles.hookTitle}>{HOOK.title}</Text>
-      {HOOK.body ? <Text style={styles.hookBody}>{HOOK.body}</Text> : null}
-    </Screen>
+    <Panel>
+      <View style={styles.fill} />
+      <Rise
+        i={1}
+        style={styles.logoSeat}
+        // Loro is part of the logo here; the scene's own Loro starts from the
+        // same spot and flies out of it to the next screen.
+        onLayout={(e) => {
+          const { x, y, width } = e.nativeEvent.layout;
+          perch('hook', { x: x + width * 0.87, y: y + 40, h: 34 });
+        }}
+      >
+        <Image source={BRAND.logo} style={styles.logo} resizeMode="contain" accessibilityRole="image" accessibilityLabel="Loro" />
+      </Rise>
+      <Rise i={2} style={styles.lyrics}>
+        <HookHero active={isCurrent} height={Math.min(216, Math.max(200, size.height * 0.25))} />
+      </Rise>
+      <Rise i={3}>
+        <SceneTitle center>{HOOK.title}</SceneTitle>
+      </Rise>
+      <Rise i={4} style={styles.sceneFooter}>
+        <SceneButton label={HOOK.cta} onPress={next} />
+      </Rise>
+    </Panel>
   );
 }
 
@@ -211,7 +203,8 @@ function HookStep({ next, isCurrent }: StepProps) {
  * over a key nothing reads yet would be the wrong trade, and an empty array on
  * disk is worse than no answer: it looks like an answer.
  */
-function MotivationStep({ state, update, next, isCurrent }: StepProps) {
+function MotivationStep({ state, update, next }: StepProps) {
+  const { size } = useScene();
   /**
    * PICKED LOCALLY, COMMITTED ON CONTINUAR. Every onboarding screen is
    * mounted at once, so patching the flow state on each tap re-rendered all
@@ -231,112 +224,53 @@ function MotivationStep({ state, update, next, isCurrent }: StepProps) {
   };
 
   return (
-    <Screen footer={<PrimaryButton label={MOTIVATION.cta} onPress={commit} />}>
-      <LoroSays line={(latest && lines[latest]) || lines.open} active={isCurrent} />
-      <Title>{MOTIVATION.title}</Title>
-      <Body>{MOTIVATION.body}</Body>
-      {/* Four tiles, English first, an icon each (PickCards.tsx). */}
-      <MotiveGrid>
+    <Panel>
+      <DriftingWords themes={MOTIVATION_WORDS} picked={picked} />
+      <Say i={1} line={(latest && lines[latest]) || lines.open} />
+      <Rise i={2}>
+        <SceneTitle>{MOTIVATION.title}</SceneTitle>
+      </Rise>
+      <Rise i={3} style={[styles.tiles, size.compact && styles.tilesCompact]}>
         {MOTIVATION.options.map((option) => (
-          <MotiveTile
+          <FlipTile
             key={option.id}
-            id={option.id}
             en={option.label}
             es={option.es}
             on={picked.includes(option.id)}
             onPress={() => toggle(option.id)}
           />
         ))}
-      </MotiveGrid>
-    </Screen>
+      </Rise>
+      <Rise i={4} style={styles.sceneFooter}>
+        <SceneButton label={MOTIVATION.cta} onPress={commit} />
+      </Rise>
+    </Panel>
   );
 }
-
-// ---------------------------------------------------------------- 2b. topics
-
-/**
- * WHAT THEY LOVE WATCHING. Six topic tiles in a 2×3 grid (TopicTile), placed
- * after the screens that show how Loro works. Saved on Continuar (an empty
- * answer saves nothing: the feed simply does not lean), read by the feed's
- * ranking on its next ordering (feed/topics.ts, core feedRank).
- */
-function TopicsStep({ state, update, next, isCurrent }: StepProps) {
-  // Picked locally for the same reason as MotivationStep.
-  const [picked, setPicked] = useState<string[]>(state.topics);
-  const toggle = (id: string) =>
-    setPicked((prev) => (prev.includes(id) ? prev.filter((value) => value !== id) : [...prev, id]));
-  const commit = () => {
-    update({ topics: picked });
-    if (picked.length > 0) setLikedTopics(picked);
-    olog(`topics=[${picked.join(', ')}]`);
-    next();
-  };
-  return (
-    <Screen footer={<PrimaryButton label={TOPICS.cta} onPress={commit} />}>
-      <LoroSays
-        line={(picked.length > 0 && LORO_LINES.topics[picked[picked.length - 1]]) || LORO_LINES.topics.open}
-        active={isCurrent}
-      />
-      <Title>{TOPICS.title}</Title>
-      <Body>{TOPICS.body}</Body>
-      {/* A cloud of Spanish words (PickCards.tsx, 2026-10-27), replacing
-          the 2×3 grid of tinted icon tiles. */}
-      <PillCloud>
-        {TOPICS.options.map((option) => (
-          <TopicPill
-            key={option.id}
-            en={option.pill}
-            es={option.es}
-            glyph={(TOPIC_ART[option.id] ?? { glyph: '✦' }).glyph}
-            on={picked.includes(option.id)}
-            onPress={() => toggle(option.id)}
-          />
-        ))}
-      </PillCloud>
-    </Screen>
-  );
-}
-
-/** Text-presentation symbols, never emoji — the motivation cards' rule. */
-const TOPIC_ART: Record<string, { glyph: string; tint: Tint }> = {
-  travel: { glyph: '✈︎', tint: 'sky' },
-  food: { glyph: '☕︎', tint: 'amber' },
-  love: { glyph: '♥︎', tint: 'rose' },
-  money: { glyph: '€', tint: 'mint' },
-  funny: { glyph: '☺︎', tint: 'violet' },
-  mind: { glyph: '✿︎', tint: 'mint' },
-};
-
-/** Drawn bars: one lit for zero, two for a bit, three for comfortable. */
-const SELF_LEVEL_ART: Record<string, { level: 1 | 2 | 3; tint: Tint }> = {
-  zero: { level: 1, tint: 'mint' },
-  some: { level: 2, tint: 'sky' },
-  confident: { level: 3, tint: 'amber' },
-};
-
 
 // ----------------------------------------------------------- 3. self-assess
 
 /**
- * How long a single-answer screen shows the tapped card lit before it slides
- * on. Advancing in the same frame as the tap meant the card never visibly
- * selected and the slide started under the finger (Radek, 2026-10-27).
- * Long enough for Loro's reaction to be read before the screen moves.
+ * How long the answer stays on screen before the flow moves on: long enough
+ * to see the sentence light up and read what Loro will do with it. Another
+ * answer in that time starts the wait again.
  */
-const CHOSEN_HOLD_MS = 650;
+const LEVEL_HOLD_MS = 2000;
 
 function SelfLevelStep({ state, update, next, isCurrent }: StepProps) {
-  /** Lit at once; the answer itself commits after CHOSEN_HOLD_MS. */
+  const { size } = useScene();
   const [chosen, setChosen] = useState<SelfLevel | null>(state.selfLevel);
-  const leaving = useRef(false);
+  const leaving = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stay = () => {
+    if (leaving.current) clearTimeout(leaving.current);
+    leaving.current = null;
+  };
+  // Gone back before the wait was over: it must not pull them forward again.
+  useEffect(() => (isCurrent ? stay : undefined), [isCurrent]);
   const choose = (level: SelfLevel) => {
-    if (leaving.current) return;
-    leaving.current = true;
+    stay();
     setChosen(level);
-    setTimeout(() => {
-      leaving.current = false;
-      pick(level);
-    }, CHOSEN_HOLD_MS);
+    leaving.current = setTimeout(() => pick(level), LEVEL_HOLD_MS);
   };
   /** The web's pickSelfLevel, app/welcome/page.tsx:150-162. */
   const pick = (level: SelfLevel) => {
@@ -355,35 +289,94 @@ function SelfLevelStep({ state, update, next, isCurrent }: StepProps) {
     next();
   };
 
+  const at = SELF_LEVEL.options.findIndex((o) => o.id === chosen);
   return (
-    <Screen>
-      <LoroSays line={(chosen && LORO_LINES.selfLevel[chosen]) || LORO_LINES.selfLevel.open} active={isCurrent} />
-      <Title>{SELF_LEVEL.title}</Title>
-      <Body>{SELF_LEVEL.body}</Body>
-      <View style={styles.choices} accessibilityRole="radiogroup">
-        {SELF_LEVEL.options.map((option) => {
-          const on = chosen === option.id;
-          const art = SELF_LEVEL_ART[option.id];
-          return (
-            <ChoiceCard
-              key={option.id}
-              label={option.label}
-              es={option.es}
-              body={option.body}
-              selected={on}
-              icon={
-                art && (
-                  <IconTile tint={art.tint} on={on}>
-                    <BarsIcon level={art.level} tint={art.tint} on={on} />
-                  </IconTile>
-                )
-              }
-              onPress={() => choose(option.id)}
-            />
-          );
-        })}
-      </View>
-    </Screen>
+    <Panel>
+      <HeardSentence words={HEARD} level={at < 0 ? null : at} />
+      <Say i={1} line={(chosen && LORO_LINES.selfLevel[chosen]) || LORO_LINES.selfLevel.open} />
+      <Rise i={2}>
+        <SceneTitle>{SELF_LEVEL.title}</SceneTitle>
+      </Rise>
+      <Rise i={3} style={{ gap: size.compact ? 7 : 10, marginTop: size.compact ? 12 : 20 }}>
+        {SELF_LEVEL.options.map((option) => (
+          <AnswerRow
+            key={option.id}
+            label={option.label}
+            es={option.es}
+            on={chosen === option.id}
+            onPress={() => choose(option.id)}
+          />
+        ))}
+      </Rise>
+      <Rise i={4}>
+        <Text {...CAP} style={styles.levelNote} accessibilityLiveRegion="polite">
+          {SELF_LEVEL.options[at]?.note ?? ''}
+        </Text>
+      </Rise>
+    </Panel>
+  );
+}
+
+// -------------------------------------------------------------- their show
+
+/** The tapped show is seen to stay while the others dim, then they move on. */
+const SHOW_HOLD_MS = 420;
+
+/**
+ * WHICH SHOW FEELS CLOSEST. The rows only leave room on the left: the covers
+ * are the scene's Deck, dealt in as the screen arrives, and the one that is
+ * tapped is the same picture that grows into the lesson.
+ */
+function ShowStep({ update, next, isCurrent }: StepProps) {
+  const { size, rows } = useScene();
+  const slot = showSlot(size);
+  const [picked, setPicked] = useState<ShowId | null>(null);
+  const leaving = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (!isCurrent) return;
+    // Asked afresh on every visit, so no pile is dimmed on the way back in.
+    setPicked(null);
+    update({ show: null });
+    return () => {
+      if (leaving.current) clearTimeout(leaving.current);
+      leaving.current = null;
+    };
+  }, [isCurrent, update]);
+  const pick = (show: ShowId) => {
+    if (leaving.current) return;
+    setPicked(show);
+    update({ show });
+    olog(`show=${show}`);
+    leaving.current = setTimeout(next, SHOW_HOLD_MS);
+  };
+  return (
+    <Panel>
+      <Say i={0} line={LORO_LINES.show.open} />
+      <Rise i={1}>
+        <SceneTitle>{SHOW_PICK.title}</SceneTitle>
+      </Rise>
+      <Rise
+        i={2}
+        style={styles.showRows}
+        onLayout={(e) => rows({ y: e.nativeEvent.layout.y, height: e.nativeEvent.layout.height })}
+      >
+        {SHELF.map((show) => (
+          <Pressable
+            key={show}
+            onPress={() => pick(show)}
+            accessibilityRole="button"
+            accessibilityLabel={`${SHOW_PICK.options[show].name}, ${SHOW_PICK.options[show].about}`}
+            style={styles.showRow}
+          >
+            <View style={{ height: slot.h, width: slot.w }} />
+            <View style={[styles.showText, picked !== null && picked !== show && styles.showDim]}>
+              <Text {...CAP} style={styles.showName}>{SHOW_PICK.options[show].name}</Text>
+              <Text {...CAP} style={styles.showAbout}>{SHOW_PICK.options[show].about}</Text>
+            </View>
+          </Pressable>
+        ))}
+      </Rise>
+    </Panel>
   );
 }
 
@@ -421,31 +414,34 @@ function Reveal({
 }
 
 /** The lesson's two screens adapt StepProps to what they need. */
-function LessonIntroScreen({ next, isCurrent }: StepProps) {
-  return <LessonIntroStep next={next} isCurrent={isCurrent} />;
+function LessonIntroScreen({ next, state }: StepProps) {
+  return <LessonIntroStep lesson={LESSONS[state.show ?? SHELF[0]]} next={next} />;
 }
-function TapWordScreen({ next, isCurrent }: StepProps) {
-  return <TapWordStep next={next} isCurrent={isCurrent} />;
+/** Keyed by show: going back to pick another one starts the lesson over. */
+function TapWordScreen({ next, isCurrent, state }: StepProps) {
+  const show = state.show ?? SHELF[0];
+  return <TapWordStep key={show} lesson={LESSONS[show]} next={next} isCurrent={isCurrent} />;
 }
-function WordBackScreen({ next, isCurrent }: StepProps) {
-  return <WordBackStep next={next} isCurrent={isCurrent} />;
+function WordBackScreen({ next, isCurrent, state }: StepProps) {
+  const show = state.show ?? SHELF[0];
+  return <WordBackStep key={show} lesson={LESSONS[show]} next={next} isCurrent={isCurrent} />;
 }
 
 // ------------------------------------------------------------ 9. frequency
 
-function FrequencyStep({ state, update, next, isCurrent }: StepProps) {
+function FrequencyStep({ state, update, next }: StepProps) {
   /**
-   * PICK, THEN CONTINUE. It used to advance on tap, which slid the screen
+   * PICK, THEN CONTINUE. It used to advance on tap, which moved the screen
    * away under the finger; now the week fills in to show the choice and
    * the button moves on (Radek, 2026-10-27). Picked locally and committed
-   * once, like the multi-selects, so a change of mind writes nothing.
+   * once, like the multi-select, so a change of mind writes nothing.
+   *
+   * "Every day" is ticked on arrival (Radek, 2026-12-01: "make that more
+   * smooth and easy for users to choose"): the screen reads as a suggestion
+   * with Continuar ready, and any other pace is still one tap away.
    */
-  /* "Every day" is ticked on arrival (Radek, 2026-12-01: "make that more
-     smooth and easy for users to choose"): the screen reads as a suggestion
-     with Continuar ready, and any other pace is still one tap away. */
-  const [picked, setPicked] = useState<string | null>(state.frequency ?? FREQUENCY.suggested);
+  const [picked, setPicked] = useState<string>(state.frequency ?? FREQUENCY.suggested);
   const commit = () => {
-    if (!picked) return;
     setFrequency(picked);
     // The number core grades the streak day against (Shell.tsx).
     storage.setDailyGoal(planFor(picked).wordsPerDay);
@@ -453,12 +449,17 @@ function FrequencyStep({ state, update, next, isCurrent }: StepProps) {
     next();
   };
   return (
-    <Screen footer={<PrimaryButton label={picked ? FREQUENCY.cta : FREQUENCY.pickCta} onPress={commit} disabled={!picked} />}>
-      <LoroSays line={(picked && LORO_LINES.frequency[picked]) || LORO_LINES.frequency.open} active={isCurrent} />
-      <Title>{FREQUENCY.title}</Title>
-      <Body>{FREQUENCY.body}</Body>
-      <FrequencyPicker picked={picked} onPick={setPicked} weeklyMinutes={WEEKLY_MINUTES} />
-    </Screen>
+    <Panel>
+      <Say i={0} line={LORO_LINES.frequency[picked]} />
+      <Rise i={1}>
+        <SceneTitle>{FREQUENCY.title}</SceneTitle>
+      </Rise>
+      <PaceAnswers picked={picked} onPick={setPicked} />
+      <PaceWeek picked={picked} minutes={WEEKLY_MINUTES[picked] ?? 0} />
+      <Rise i={4}>
+        <SceneButton label={FREQUENCY.cta} onPress={commit} />
+      </Rise>
+    </Panel>
   );
 }
 
@@ -551,7 +552,7 @@ function FluencyGoalStep({ update, next }: StepProps) {
   return (
     <Screen
       footer={
-        <PrimaryButton
+        <SceneButton
           label={FLUENCY_GOAL.cta}
           // Patched on leave, not per drag: the flow state is the answer, and
           // the answer is whatever the knob rests on when they move on. The
@@ -619,7 +620,7 @@ function FluencyGoalStep({ update, next }: StepProps) {
 
 /** How long the ring takes. The four lines tick inside this window, and the
     button unlocks just after it. */
-const PLAN_BUILD_MS = 3000;
+const PLAN_BUILD_MS = 4200;
 
 /**
  * Minutes per week each frequency answer amounts to, FOR THE SUM LINE AND
@@ -645,74 +646,58 @@ function planHours(weeklyMinutes: number, months: number): number {
   return hours >= 10 ? Math.round(hours / 5) * 5 : Math.round(hours);
 }
 
-/** The pace as a short checklist line. */
-function paceShort(frequency: string | null): string | null {
-  switch (frequency) {
-    case 'light':
-      return '5 minutes, a few times a week';
-    case 'daily':
-      return '10 minutes, every day';
-    case 'serious':
-      return '20+ minutes, every day';
-    default:
-      return null;
-  }
-}
-
 /**
  * The plan assembling: a ring to 100%, four lines ticking as it passes them,
  * then the one number. Every line is TRUE, the condition this slot exists
  * under (see the history in copy.ts: a fake loader with invented
- * testimonials once stood here and was deleted). The level is the grid's (or
- * the zero path's A1), the pace is their frequency answer, the feed line is
- * their topics, and the last line is shipped behaviour. The hours are their
- * pace × their window, nothing else.
+ * testimonials once stood here and was deleted). The first two lines are
+ * their answers, the last two what the app does with a word; together, what
+ * they get. The hours are their pace × their window, nothing else.
  *
- * Redrawn 2026-10-27 (Radek: "good page, but the visual is bad, a lot of
- * text"): the A→B polyline, the labelled sheet and the verdict paragraph are
- * gone. Keyed off isCurrent, runs once.
+ * KEPT SIMPLE ON PURPOSE (Radek, 2026-12-29): a conversation, a night city
+ * and a map were all tried in its place and all turned down. Runs once,
+ * keyed off isCurrent; left half way, it starts over on return.
  */
 function PlanBuildStep({ state, next, isCurrent }: StepProps) {
   const reduced = useReducedMotion();
-  const started = useRef(false);
   const [done, setDone] = useState(false);
   const progress = useSharedValue(0);
 
   useEffect(() => {
-    if (!isCurrent || started.current) return;
-    started.current = true;
-    if (reduced) {
-      progress.value = 1;
-      setDone(true);
-      return;
-    }
-    progress.value = withTiming(1, { duration: PLAN_BUILD_MS, easing: Easing.inOut(Easing.cubic) });
-    const timer = setTimeout(() => setDone(true), PLAN_BUILD_MS + 150);
-    return () => clearTimeout(timer);
-  }, [isCurrent, reduced, progress]);
+    if (!isCurrent || done) return;
+    const length = reduced ? 0 : PLAN_BUILD_MS;
+    progress.value = 0;
+    progress.value = withTiming(1, { duration: length, easing: Easing.inOut(Easing.cubic) });
+    const timer = setTimeout(() => setDone(true), length + 150);
+    return () => {
+      clearTimeout(timer);
+      cancelAnimation(progress);
+    };
+  }, [isCurrent, done, reduced, progress]);
 
   const level = state.derived ?? 'A1';
   const goalMonths = state.goalMonths ?? DEFAULT_MONTHS;
   const goalDate = targetLabel(goalMonths);
-  const feedFor = topicPhrase(state.topics);
-  const pace = paceShort(state.frequency);
+  const mine = state.show ?? SHELF[0];
+  // Bluey and Peppa are the two most people know, so one of them is second.
+  const other: ShowId = mine === 'bluey' ? 'peppa' : 'bluey';
   const lines = [
-    `Starting at ${level}`,
-    pace ?? PLAN_BUILD.paceFallback,
-    feedFor ? `More ${feedFor}` : 'Clips at your level',
-    PLAN_BUILD.recallShort,
+    `${SHOW_PICK.options[mine].name}, ${SHOW_PICK.options[other].name} ${PLAN_BUILD.more}`,
+    `${PLAN_BUILD.level} ${level}`,
+    PLAN_BUILD.tap,
+    PLAN_BUILD.recall,
   ];
   const hours = state.frequency ? planHours(WEEKLY_MINUTES[state.frequency] ?? 0, goalMonths) : 0;
 
   return (
-    <Screen footer={<PrimaryButton label={PLAN_BUILD.cta} onPress={next} disabled={!done} />}>
+    <Screen footer={<SceneButton label={PLAN_BUILD.cta} onPress={next} disabled={!done} />}>
       <Text style={styles.planTitle}>{done ? PLAN_BUILD.titleDone : PLAN_BUILD.title}</Text>
       <View style={styles.planRingSeat}>
         <PlanRing progress={progress} />
       </View>
       <View style={styles.planChecks}>
         {lines.map((text, i) => (
-          <PlanCheck key={i} progress={progress} at={0.22 + i * 0.24} text={text} />
+          <PlanCheck key={i} progress={progress} at={0.2 + i * 0.24} text={text} />
         ))}
       </View>
       {hours > 0 && (
@@ -734,13 +719,6 @@ function PlanBuildStep({ state, next, isCurrent }: StepProps) {
 
 // ----------------------------------------------------------- 11b. plan ready
 
-/** The picked topics as a phrase — "food", "food and travel", "food, travel and money and work". */
-function topicPhrase(topics: string[]): string | null {
-  const names = TOPICS.options.filter((o) => topics.includes(o.id)).map((o) => TOPICS.short[o.id] ?? o.label.toLowerCase());
-  if (names.length === 0) return null;
-  return names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-}
-
 /** Up to two answers, capitalised, for a pass field that has two lines. */
 function shortList(labels: string[], fallback: string): string {
   if (labels.length === 0) return fallback;
@@ -760,30 +738,36 @@ const PASS_PACE: Record<string, string> = {
  * The plan, finished, as a BOARDING PASS (Radek, 2026-10-27: "Enhorabuena
  * page I hate, the colourful squares don't make any sense"). The app is a
  * trip, Madrid first, so the plan is the ticket: from their level today to
- * fluent by their month, with pace, focus, why and the first stop. Every
- * field is their own answer, or the trip's real first city.
+ * fluent by their month, with pace, their show, why and the first stop. Every
+ * field is their own answer, or the trip's real first city. Loro flies in and
+ * waves; only his place is kept here (scene/Bird.tsx).
  */
 function PlanReadyStep({ state, next, finish, isLast, isCurrent }: StepProps) {
   const leave = isLast ? finish : next;
   const goalDate = targetLabel(state.goalMonths ?? DEFAULT_MONTHS);
   const why = MOTIVATION.options.filter((o) => state.motivation.includes(o.id)).map((o) => o.label);
-  const focus = TOPICS.options.filter((o) => state.topics.includes(o.id)).map((o) => TOPICS.short[o.id] ?? o.label);
+  const { perch } = useScene();
   return (
-    <Screen footer={<PrimaryButton label={PLAN_READY.cta} onPress={leave} />}>
-      <View style={styles.readyHero}>
-        <Image
-          source={BRAND.parrotWaving}
-          style={styles.readyParrot}
-          resizeMode="contain"
-          accessibilityRole="image"
-          accessibilityLabel="Loro the parrot, waving"
-        />
+    <Panel>
+      <View style={styles.fill} />
+      <Rise
+        i={0}
+        style={styles.readyHero}
+        onLayout={(e) => {
+          const { x, y, height } = e.nativeEvent.layout;
+          perch('planReady', { x: x + READY_SEAT.w / 2, y: y + (height + READY_SEAT.h) / 2, h: READY_SEAT.h });
+        }}
+      >
+        <View style={{ height: READY_SEAT.h, width: READY_SEAT.w }} />
         <View style={styles.readyTitles}>
           <Title>{PLAN_READY.title}</Title>
           <Text style={styles.planReadyGloss}>{PLAN_READY.gloss}</Text>
           <Text style={styles.readySub}>{PLAN_READY.sub}</Text>
         </View>
-      </View>
+      </Rise>
+      {/* Scrolls only if a large text size makes the ticket taller than the
+          room it has; Loro and the button stay put either way. */}
+      <ScrollView style={styles.pass} bounces={false} showsVerticalScrollIndicator={false}>
       <BoardingPass
         active={isCurrent}
         fields={{
@@ -791,14 +775,22 @@ function PlanReadyStep({ state, next, finish, isLast, isCurrent }: StepProps) {
           to: 'Fluent',
           toDate: goalDate,
           pace: (state.frequency && PASS_PACE[state.frequency]) || 'Your pace',
-          focus: shortList(focus, 'Everything'),
+          show: SHOW_PICK.options[state.show ?? SHELF[0]].name,
           why: shortList(why, 'For me'),
           firstStop: TRIP[0]?.city ?? 'Madrid',
         }}
       />
-    </Screen>
+      </ScrollView>
+      <View style={styles.fill} />
+      <Rise i={3} style={styles.passFooter}>
+        <SceneButton label={PLAN_READY.cta} onPress={leave} />
+      </Rise>
+    </Panel>
   );
 }
+
+/** Loro's place beside the title, waving. */
+const READY_SEAT = { h: 104, w: 93 };
 
 // -------------------------------------------------------------- 12. paywall
 
@@ -867,6 +859,9 @@ export type StepDef = {
    * WebView off the poster and tap surface it is meant to cover. See TasteStep.
    */
   fullBleed?: boolean;
+  /** Laid out for the scene: it fills the window and its pieces arrive one
+      by one (scene/Panel.tsx). The rest move as one, under the bar. */
+  scene?: boolean;
 };
 
 
@@ -897,28 +892,25 @@ export type StepDef = {
 const TASTE_BENCHED = true;
 
 export const STEPS: StepDef[] = [
-  { id: 'hook', Component: HookStep },
-  { id: 'motivation', Component: MotivationStep },
-  { id: 'selfLevel', Component: SelfLevelStep },
+  { id: 'hook', Component: HookStep, scene: true },
+  { id: 'motivation', Component: MotivationStep, scene: true },
+  { id: 'selfLevel', Component: SelfLevelStep, scene: true },
+  /**
+   * THEIR SHOW, right before the lesson (Radek, 2026-12-29): the cover they
+   * tap grows into it. It took the place of the topics question, which stood
+   * after the lesson; topics are now only set in Progress. A new id, so the
+   * funnel does not blend the two.
+   */
+  { id: 'show', Component: ShowStep, scene: true },
   /**
    * THE LESSON (2026-10-27): tap a word and save it, then type it back into
    * a gap — the old "how it works" animation and the looping blank mock,
-   * replaced by the user doing both (WordLesson.tsx). New step ids on
-   * purpose, so the funnel compares these screens against the old ones
-   * instead of blending them.
+   * replaced by the user doing both (WordLesson.tsx).
    */
-  { id: 'lessonIntro', Component: LessonIntroScreen },
-  { id: 'tapWord', Component: TapWordScreen },
-  { id: 'wordBack', Component: WordBackScreen },
-  /**
-   * WHAT THEY LOVE WATCHING sits here, not beside motivation (Radek,
-   * 2026-10-06: not right after "the same looking page of taps"). The two
-   * screens before it have just shown that Loro is real videos with blanks
-   * in them, so "what do you love watching?" is the natural next question —
-   * and it is a different shape (a tile grid) from the motivation cards.
-   */
-  { id: 'topics', Component: TopicsStep },
-  { id: 'frequency', Component: FrequencyStep },
+  { id: 'lessonIntro', Component: LessonIntroScreen, scene: true },
+  { id: 'tapWord', Component: TapWordScreen, scene: true },
+  { id: 'wordBack', Component: WordBackScreen, scene: true },
+  { id: 'frequency', Component: FrequencyStep, scene: true },
   /**
    * THE CONVERSION TAIL, and the order is an argument rather than a list.
    *
@@ -928,19 +920,12 @@ export const STEPS: StepDef[] = [
    * planBuild follows the goal rather than preceding it, so the screen
    * answers the question the goal has just raised ("can I actually do
    * that?") with the plan assembled from everything just answered, instead
-   * of arriving unprompted. Swap these two lines to try it the other way
-   * round; nothing else depends on the order.
+   * of arriving unprompted.
    *
    * THIS SLOT HAS FORM. An earlier "Building your plan" loader here sat for
    * four seconds rotating fabricated five-star reviews, and was deleted, not
-   * disabled. planBuild is its honest successor: every line it shows is the
-   * user's own answer or shipped behaviour — see PlanBuildStep and the
+   * disabled. planBuild is its honest successor — see PlanBuildStep and the
    * history note in copy.ts before adding anything to it.
-   *
-   * Renamed from 'progressComparison' 2026-08-31 (the screen it named — a
-   * static reassurance card — is gone). The analytics step name changes with
-   * it ON PURPOSE: the dashboard's drop-off report can then compare the old
-   * screen's losses against the new one's instead of blending them.
    */
   { id: 'fluencyGoal', Component: FluencyGoalStep },
   { id: 'planBuild', Component: PlanBuildStep },
@@ -950,7 +935,7 @@ export const STEPS: StepDef[] = [
    * why, level, recall. PaywallScreen's header ("Your plan is set") is the
    * next thing they read, so the two are one beat.
    */
-  { id: 'planReady', Component: PlanReadyStep },
+  { id: 'planReady', Component: PlanReadyStep, scene: true },
   /**
    * HANDOFF THEN TASTE THEN THE WALL, and the order is the argument.
    *
@@ -1016,25 +1001,22 @@ const styles = StyleSheet.create({
    * the logo 660pt wide; and a resizeMode of 'contain' with only a width would
    * still reserve the full intrinsic height, pushing the title off screen.
    */
-  logo: { alignSelf: 'center', height: 56, marginBottom: 4, width: 113 },
-  hookTitle: {
-    color: TEXT,
-    fontSize: 32,
-    fontWeight: '800',
-    letterSpacing: -0.6,
-    lineHeight: 38,
-    marginTop: 8,
-    textAlign: 'center',
-  },
-  hookBody: {
-    color: MUTED,
-    fontSize: 16,
-    lineHeight: 23,
-    marginTop: 10,
-    paddingHorizontal: 8,
-    textAlign: 'center',
-  },
+  logo: { height: 44, width: 89 },
+  logoSeat: { alignSelf: 'center' },
+  lyrics: { marginBottom: 6, marginTop: 10 },
+  fill: { flex: 1 },
+  sceneFooter: { marginTop: 'auto', paddingTop: 14 },
+  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 20 },
+  tilesCompact: { marginTop: 12 },
+  levelNote: { color: MUTED, fontSize: 16, lineHeight: 22, marginTop: 16, minHeight: 22 },
 
+  // ---- their show ----
+  showRows: { flex: 1, marginTop: 12 },
+  showRow: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: 16 },
+  showText: { flex: 1 },
+  showDim: { opacity: 0.25 },
+  showName: { color: TEXT, fontSize: 20, fontWeight: '800', letterSpacing: -0.4 },
+  showAbout: { color: MUTED, fontSize: 15, lineHeight: 20, marginTop: 4 },
   // ---- calibration intro ----
   introStage: {
     backgroundColor: 'rgba(20,26,23,0.85)',
@@ -1129,24 +1111,6 @@ const styles = StyleSheet.create({
   stepSavedText: { color: ACCENT, fontSize: 12, fontWeight: '800' },
   parrot: { height: 168, marginBottom: 18, width: 113 },
   parrotWaving: { alignSelf: 'flex-start', height: 150, marginBottom: 20, width: 134 },
-  choices: { marginTop: 18 },
-  topicGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 20 },
-  topicCell: { width: '48.5%' },
-  /** One fixed size for every tile: a two-line label must not make its square taller than its neighbour. */
-  topicTile: { alignItems: 'flex-start', borderRadius: 20, borderWidth: 1, height: 132, justifyContent: 'space-between', padding: 14 },
-  topicTick: {
-    alignItems: 'center',
-    borderRadius: 999,
-    height: 20,
-    justifyContent: 'center',
-    position: 'absolute',
-    right: 10,
-    top: 10,
-    width: 20,
-  },
-  topicTickMark: { color: ON_ACCENT, fontSize: 11, fontWeight: '900' },
-  topicLabel: { fontSize: 15, fontWeight: '800', lineHeight: 19 },
-  topicEs: { color: 'rgba(94,230,168,0.7)', fontSize: 12, fontStyle: 'italic', fontWeight: '600', marginTop: 2 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 9, marginTop: 22 },
   chip: {
     backgroundColor: '#141a17',
@@ -1281,8 +1245,9 @@ const styles = StyleSheet.create({
   planReadyGloss: { color: MUTED, fontSize: 13, fontWeight: '600', marginTop: -6, marginBottom: 10 },
   // ---- plan ready ----
   readyHero: { alignItems: 'center', flexDirection: 'row', gap: 14 },
-  readyParrot: { height: 104, width: 93 },
   readyTitles: { flex: 1 },
+  pass: { flexGrow: 0, flexShrink: 1, overflow: 'visible' },
+  passFooter: { paddingTop: 14 },
   readySub: { color: TEXT, fontSize: 15, fontWeight: '600', lineHeight: 21 },
   readyDate: { color: MUTED, fontSize: 16, marginTop: 6 },
   readyDateStrong: { color: TEXT, fontWeight: '800' },
@@ -1303,7 +1268,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   planRingSeat: { alignItems: 'center', marginTop: 22 },
-  planChecks: { alignSelf: 'stretch', marginTop: 20, paddingHorizontal: 12 },
+  planChecks: { alignSelf: 'stretch', marginTop: 20, paddingHorizontal: 4 },
   planTotal: { alignItems: 'center', marginTop: 18 },
   planTotalLead: { color: MUTED, fontSize: 13, fontWeight: '600' },
   planTotalValue: {

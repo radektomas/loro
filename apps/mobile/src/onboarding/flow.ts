@@ -29,6 +29,15 @@ import { storageDriver } from '../platform/storage';
  */
 export const DEV_FORCE_ONBOARDING = false;
 
+/** The same lever from the dev menu: shows the flow once, wipes nothing, and
+    lets go when the flow is finished. Outside 'loro.', like the other pins. */
+const DEV_ONBOARDING_KEY = 'dev.forceOnboarding';
+export function setDevOnboarding(on: boolean): void {
+  if (!__DEV__) return;
+  if (on) storageDriver.local.setItem(DEV_ONBOARDING_KEY, '1');
+  else storageDriver.local.removeItem(DEV_ONBOARDING_KEY);
+}
+
 /**
  * WIPE EVERY loro.* KEY AT LAUNCH. Dev builds only, and off by default.
  *
@@ -84,12 +93,6 @@ if (__DEV__ && DEV_RESET_ON_LAUNCH) {
  * step is a placeholder surface so the flow has the right shape, nothing more.
  */
 export const PAYWALL_ENABLED = false;
-
-/** Slide duration between screens, on an ease-out curve (Onboarding.tsx):
-    the screen leaves fast and settles slowly, which reads as a glide. It was
-    260ms on the default in-out curve, which started and stopped hard (Radek,
-    2026-10-27: "it starts moving as hell"). Zeroed when Reduce Motion is on. */
-export const SLIDE_MS = 420;
 
 // -------------------------------------------------------------- mobile keys
 
@@ -174,6 +177,7 @@ export function getFrequency(): string | null {
  */
 export function shouldShowOnboarding(): boolean {
   if (DEV_FORCE_ONBOARDING) return true;
+  if (__DEV__ && storageDriver.local.getItem(DEV_ONBOARDING_KEY) === '1') return true;
   return !storage.isOnboarded();
 }
 

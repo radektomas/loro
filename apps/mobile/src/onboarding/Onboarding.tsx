@@ -1,26 +1,26 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { startTourAfterOnboarding } from '../tour/tour';
-import {
-  BackHandler,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  useWindowDimensions,
-} from 'react-native';
+import { BackHandler, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
   Easing,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
+import Svg, { Path } from 'react-native-svg';
 import { onCatalogChanged } from '@loro/core/catalog';
 import { storage } from '@loro/core/storage';
 import { CHROME } from './copy';
 import { Backdrop } from './art';
-import { SLIDE_MS, olog } from './flow';
+import { ACCENT, GROUND, TEXT } from './chrome';
+import { olog, setDevOnboarding } from './flow';
+import { Bird, type BirdSeat } from './scene/Bird';
+import { Deck } from './scene/Deck';
+import { Mood } from './scene/Mood';
+import { PanelProvider, Rise, SceneContext, type Perch } from './scene/Panel';
+import { Wall } from './scene/Wall';
+import { sceneSize, type DeckScene, type RowsBox, type ShowId } from './scene/layout';
 import {
   INITIAL_FLOW,
   STEPS,
@@ -29,7 +29,19 @@ import {
   type StepId,
   type StepProps,
 } from './steps';
+import { usePlayerApi } from '../player/PlayerHost';
 import { track } from '../platform/analytics';
+
+/** Where the covers are on each screen; anywhere not listed, off the top. */
+const DECK: Partial<Record<StepId, DeckScene>> = {
+  hook: 'below',
+  motivation: 'below',
+  selfLevel: 'below',
+  show: 'show',
+  lessonIntro: 'lesson',
+  tapWord: 'watch',
+  wordBack: 'back',
+};
 
 /**
  * The step's position in the CANONICAL list, not in the visible one.
@@ -62,17 +74,22 @@ function canonicalIndex(id: StepId): number {
  * removes three screens from it. An index into a list that changes underneath
  * points at a different screen after the change; an id does not.
  *
- * THE ROW IS ONE TRANSFORM. Every in-play step is rendered side by side in a
- * row `n * width` wide and the row is translated — so a transition is a single
- * shared value with a single withTiming, entirely on the UI thread, with no
- * mount or unmount mid-animation. A dozen static screens cost nothing to keep
- * mounted; the feed's FlashList and the tab bar are NOT among them, because
- * this component renders instead of Shell rather than inside it (App.tsx).
+ * ONE SCENE, NOT A ROW OF PAGES (Radek, 2026-12-29: "extremely smooth"). The
+ * screens used to sit side by side and slide. Now they are stacked, and the
+ * things that carry the eye live outside them, in layers this host owns:
+ *
+ *   behind   Backdrop, Mood (the show's light), Wall (screen one), Deck (the
+ *            covers of the show pick and the lesson)
+ *   screens  each one's pieces rise in and leave on the spot (scene/Panel.tsx)
+ *   above    Bird: one Loro, flying to wherever the next screen wants him
+ *
+ * Every screen is still mounted from the start, so no transition waits for a
+ * mount. The feed is NOT among them: this component renders instead of Shell
+ * rather than inside it (App.tsx).
  */
 export function Onboarding({ onDone }: { onDone: () => void }) {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const reducedMotion = useReducedMotion();
 
   const [state, setState] = useState<FlowState>(INITIAL_FLOW);
   const [currentId, setCurrentId] = useState<StepId>('hook');
@@ -115,14 +132,37 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     steps.findIndex((step) => step.id === currentId)
   );
 
-  const x = useSharedValue(0);
-  useEffect(() => {
-    x.value = withTiming(-index * width, {
-      duration: reducedMotion ? 0 : SLIDE_MS,
-      easing: Easing.bezier(0.22, 1, 0.36, 1),
+  const size = useMemo(
+    () => sceneSize(width, height, insets.top, insets.bottom),
+    [width, height, insets.top, insets.bottom]
+  );
+  /** Measured by the screens themselves, once each. */
+  const [seats, setSeats] = useState<Record<string, Perch>>({});
+  const [rows, setRows] = useState<RowsBox>({ y: size.top + 160, height: height - size.top - 170 - size.bottom });
+  const perch = useCallback((id: string, at: Perch) => {
+    setSeats((prev) => {
+      const old = prev[id];
+      return old && old.x === at.x && old.y === at.y && old.h === at.h ? prev : { ...prev, [id]: at };
     });
-  }, [index, width, reducedMotion, x]);
-  const rowStyle = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
+  }, []);
+  const scene = useMemo(() => ({ size, perch, rows: setRows }), [size, perch]);
+
+  const seat = seats[currentId];
+  const bird = useMemo<BirdSeat>(() => {
+    if (currentId === 'hook') return { ...(seat ?? { x: width / 2, y: 0, h: 34 }), hidden: true };
+    return seat ?? { x: width + 90, y: height * 0.3, h: 70, gone: true };
+  }, [currentId, seat, width, height]);
+
+  /** The light behind the lesson is their show's. */
+  const light: ShowId | null =
+    currentId === 'lessonIntro' || currentId === 'tapWord' || currentId === 'wordBack' ? state.show : null;
+
+  /** The lesson's clips have sound; the feed still opens without. */
+  const player = usePlayerApi();
+  const watching = currentId === 'tapWord' || currentId === 'wordBack';
+  useEffect(() => {
+    if (watching) return () => player.mute();
+  }, [watching, player]);
 
   const update = useCallback((patch: Partial<FlowState>) => {
     stateRef.current = { ...stateRef.current, ...patch };
@@ -207,8 +247,10 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
         skipped,
         step: currentIdRef.current,
         index: canonicalIndex(currentIdRef.current),
+        show: stateRef.current.show ?? 'none',
       });
       storage.setOnboarded();
+      setDevOnboarding(false);
       // Arms the first-run walkthrough for the feed this hands over to.
       startTourAfterOnboarding();
       olog(
@@ -257,10 +299,10 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
    * FULL-BLEED STEPS GET NO CHROME, and the taste reel is the only one.
    *
    * Not a styling preference: the reel mounts the real FeedScreen, whose player
-   * box is published in WINDOW space while the slide measures it against
-   * itself. A progress bar above the row would put roughly ninety points
-   * between those two frames of reference and slide the WebView off the poster
-   * it is supposed to cover. See StepDef.fullBleed and TasteStep.
+   * box is published in WINDOW space while the step measures it against
+   * itself, so nothing may stand above it. See StepDef.fullBleed and
+   * TasteStep. (Benched since before the scene existed: if it comes back,
+   * check it on a phone, the screens are stacked now rather than in a row.)
    *
    * The Skip button goes with it. That costs nothing: the step's own button
    * leaves, and Android's hardware back still walks the flow.
@@ -268,139 +310,163 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const fullBleed = steps[index]?.fullBleed === true;
 
   return (
-    <View style={styles.root}>
-      {/* The light behind every screen — pools of colour that drift and
-          follow the row at a fraction of its travel (art.tsx Backdrop). */}
-      <Backdrop width={width} height={height} />
-      {/* Chrome sits ABOVE the row and does not move with it: a progress bar
-          that slid off screen with its own screen would be a strange thing. */}
-      {!fullBleed && (
-      <View style={[styles.chrome, { paddingTop: insets.top + 8 }]}>
-        <View style={styles.chromeSide}>
-          {canGoBack && (
-            <Pressable
-              onPress={back}
-              accessibilityRole="button"
-              accessibilityLabel={CHROME.back}
-              hitSlop={10}
-              style={({ pressed }) => [styles.chromeButton, pressed && styles.pressed]}
-            >
-              <Text style={styles.chromeButtonText}>‹</Text>
-            </Pressable>
-          )}
-        </View>
+    <SceneContext.Provider value={scene}>
+      <View style={styles.root}>
+        <Backdrop width={width} height={height} />
+        <Mood show={light} height={height} />
+        <Wall on={currentId === 'hook'} size={size} logoY={(seats.hook?.y ?? height * 0.55) - LOGO_FOOT} />
+        <Deck scene={DECK[currentId] ?? 'above'} size={size} rows={rows} picked={state.show} />
 
-        <View style={styles.track}>
-          {/* Width in percent, so it needs no measurement and stays right on
-              rotation. Steps, not screens: the bar reflects the flow the user
-              is actually in, which is three shorter on the 'zero' path. */}
+        {steps.map((step, i) => (
           <View
-            style={[
-              styles.trackFill,
-              { width: `${((index + 1) / steps.length) * 100}%` },
-            ]}
-          />
-        </View>
+            key={step.id}
+            style={StyleSheet.absoluteFill}
+            // Only the screen on stage takes touches: the others lie right
+            // under it, see-through but still there to be hit.
+            pointerEvents={i === index ? 'auto' : 'none'}
+            accessibilityElementsHidden={i !== index}
+            importantForAccessibility={i === index ? 'auto' : 'no-hide-descendants'}
+          >
+            <StepSlot
+              id={step.id}
+              Component={step.Component}
+              // A screen that is not laid out for the scene (the date, the
+              // plan) moves as one piece, under the progress bar.
+              whole={!step.scene && !step.fullBleed}
+              top={insets.top + CHROME_H}
+              state={state}
+              update={update}
+              next={next}
+              finish={finish}
+              // Anything animated or timed keys off this rather than off
+              // mount: every screen is mounted from the start.
+              isCurrent={i === index}
+              // Against the VISIBLE list, which is the only place that knows
+              // where the flow actually ends. See StepProps.isLast.
+              isLast={i === steps.length - 1}
+            />
+          </View>
+        ))}
 
-        {/* Empty on purpose: it balances the back arrow so the bar stays
-            centred. Skip lived here until 1.9.5. */}
-        <View style={[styles.chromeSide, styles.chromeSideEnd]} />
+        <Bird seat={bird} waving={currentId === 'planReady'} width={width} />
+        <Chrome
+          shown={canGoBack && !fullBleed}
+          top={insets.top}
+          progress={index / Math.max(1, steps.length - 1)}
+          onBack={back}
+        />
       </View>
-      )}
+    </SceneContext.Provider>
+  );
+}
 
-      <View style={styles.viewport}>
-        <Animated.View style={[styles.row, { width: width * steps.length }, rowStyle]}>
-          {steps.map((step, i) => (
-            <View
-              key={step.id}
-              style={{ width }}
-              // Only the screen on stage takes touches. The viewport clips the
-              // others, but a clipped subview is still hit-testable on iOS.
-              pointerEvents={i === index ? 'auto' : 'none'}
-              accessibilityElementsHidden={i !== index}
-              importantForAccessibility={
-                i === index ? 'auto' : 'no-hide-descendants'
-              }
-            >
-              <StepSlot
-                Component={step.Component}
-                state={state}
-                update={update}
-                next={next}
-                finish={finish}
-                // Anything animated or timed keys off this rather than off
-                // mount — see StepProps.isCurrent. Every screen is mounted
-                // from the start, so a screen that ran a clock on mount would
-                // run it, and finish it, from off-stage.
-                isCurrent={i === index}
-                // Against the VISIBLE list, which is the only place that knows
-                // where the flow actually ends — see StepProps.isLast.
-                isLast={i === steps.length - 1}
-              />
-            </View>
-          ))}
-        </Animated.View>
+/** Loro's feet inside the logo, below its top edge (HookStep reports them). */
+const LOGO_FOOT = 40;
+const CHROME_H = 52;
+
+/** The back arrow and the progress bar. They arrive after the first screen,
+    which has nothing to go back to and nothing to measure yet. */
+function Chrome({ shown, top, progress, onBack }: { shown: boolean; top: number; progress: number; onBack: () => void }) {
+  const o = useSharedValue(shown ? 1 : 0);
+  const p = useSharedValue(progress);
+  useEffect(() => {
+    o.value = withTiming(shown ? 1 : 0, { duration: 450 });
+  }, [shown, o]);
+  useEffect(() => {
+    p.value = withTiming(progress, { duration: 800, easing: Easing.bezier(0.22, 1, 0.36, 1) });
+  }, [progress, p]);
+  const box = useAnimatedStyle(() => ({ opacity: o.value }));
+  const fill = useAnimatedStyle(() => ({ transform: [{ scaleX: p.value }] }));
+  return (
+    <Animated.View style={[styles.chrome, { top }, box]} pointerEvents={shown ? 'box-none' : 'none'}>
+      <Pressable
+        onPress={onBack}
+        disabled={!shown}
+        accessibilityRole="button"
+        accessibilityLabel={CHROME.back}
+        accessibilityElementsHidden={!shown}
+        style={({ pressed }) => [styles.back, pressed && styles.pressed]}
+      >
+        <Svg width={24} height={24} viewBox="0 0 24 24">
+          <Path d="M15 5l-7 7 7 7" fill="none" stroke={TEXT} strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" />
+        </Svg>
+      </Pressable>
+      <View style={styles.track}>
+        <Animated.View style={[styles.trackFill, fill]} />
       </View>
-    </View>
+    </Animated.View>
   );
 }
 
 /**
  * ONE SCREEN RE-RENDERS PER TAP, NOT THIRTEEN.
  *
- * Every step is mounted side by side, and each gets the whole flow state,
- * so a single answer used to re-render all of them in the same frame the
- * slide started in: the tap's animation and the slide both stuttered
+ * Every step is mounted at once, and each gets the whole flow state, so a
+ * single answer used to re-render all of them in the same frame the move
+ * started in: the tap's animation and the move both stuttered
  * (Radek, 2026-10-27). A screen off stage cannot be seen, so it keeps its
  * last render until it is on stage again; the moment it arrives, isCurrent
  * flips and it renders with the live state. The screen on stage always
  * renders, so its own answers show immediately.
  */
-type SlotProps = StepProps & { Component: ComponentType<StepProps> };
+type SlotProps = StepProps & {
+  id: StepId;
+  Component: ComponentType<StepProps>;
+  whole: boolean;
+  top: number;
+};
+const LESSON_STEPS = new Set<StepId>(['lessonIntro', 'tapWord', 'wordBack']);
 const StepSlot = memo(
-  function StepSlot({ Component, ...props }: SlotProps) {
-    return <Component {...props} />;
+  function StepSlot({ id, Component, whole, top, ...props }: SlotProps) {
+    const panel = useMemo(() => ({ id, on: props.isCurrent }), [id, props.isCurrent]);
+    return (
+      <PanelProvider value={panel}>
+        {whole ? (
+          <Rise style={[styles.whole, { paddingTop: top }]}>
+            <Component {...props} />
+          </Rise>
+        ) : (
+          <Component {...props} />
+        )}
+      </PanelProvider>
+    );
   },
   (prev, next) =>
     prev.Component === next.Component &&
+    prev.top === next.top &&
     prev.isCurrent === next.isCurrent &&
     prev.isLast === next.isLast &&
     prev.next === next.next &&
     prev.finish === next.finish &&
-    (!next.isCurrent || prev.state === next.state)
+    (!next.isCurrent || prev.state === next.state) &&
+    // The lesson is another show's as soon as one is picked: it has to be laid
+    // out before it is on stage, or the flying word has no gap to land in.
+    (prev.state.show === next.state.show || !LESSON_STEPS.has(next.id))
 );
 
 const styles = StyleSheet.create({
-  root: { backgroundColor: '#0a0d0b', flex: 1 },
+  /** Clipped: the covers wait and leave outside the window. */
+  root: { backgroundColor: GROUND, flex: 1, overflow: 'hidden' },
+  whole: { flex: 1 },
   chrome: {
     alignItems: 'center',
     flexDirection: 'row',
-    gap: 12,
-    paddingBottom: 10,
-    paddingHorizontal: 16,
+    gap: 8,
+    height: 56,
+    left: 0,
+    paddingLeft: 8,
+    paddingRight: 20,
+    position: 'absolute',
+    right: 0,
   },
-  /** Fixed side widths so the bar between them is centred and does not jump
-      when the back button appears on screen 2. */
-  chromeSide: { justifyContent: 'center', width: 52 },
-  chromeSideEnd: { alignItems: 'flex-end' },
-  chromeButton: { paddingVertical: 4 },
-  chromeButtonText: {
-    color: 'rgba(242,245,243,0.6)',
-    fontSize: 26,
-    fontWeight: '700',
-    lineHeight: 26,
-  },
+  back: { alignItems: 'center', height: 44, justifyContent: 'center', width: 44 },
   track: {
-    backgroundColor: 'rgba(242,245,243,0.10)',
-    borderRadius: 999,
+    backgroundColor: 'rgba(242,245,243,0.22)',
+    borderRadius: 2,
     flex: 1,
     height: 4,
     overflow: 'hidden',
   },
-  trackFill: { backgroundColor: '#5ee6a8', borderRadius: 999, height: '100%' },
-  /** overflow:'hidden' is what keeps the off-stage screens off screen — the
-      row is wider than the window by design. */
-  viewport: { flex: 1, overflow: 'hidden' },
-  row: { flex: 1, flexDirection: 'row' },
+  trackFill: { backgroundColor: ACCENT, borderRadius: 2, height: '100%', transformOrigin: 'left', width: '100%' },
   pressed: { opacity: 0.6 },
 });
