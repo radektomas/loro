@@ -353,7 +353,37 @@ export type FirstRunRow = {
 /** The first-run report for one window of days. */
 export type FirstRunWindow = { days: 7 | 14 | 30; rows: FirstRunRow[] };
 
+/** One new person on the paywall (loro_analytics_first_run_wall,
+    20261230000000): what they tapped and how it ended. No install id. */
+export type FirstRunWallRow = {
+  appVersion: string | null;
+  startedAt: string;
+  wallViews: number;
+  /** Seconds from first seeing the wall to first tapping the button. */
+  secsToTap: number | null;
+  tapsYear: number;
+  tapsMonth: number;
+  sheetsClosed: number;
+  /** How long Apple's sheet stayed open the first time it was closed. */
+  sheetSecs: number | null;
+  /** Taps on the ✕, not counting the offer that opens by itself. */
+  xTaps: number;
+  offerSeen: boolean;
+  offerTaps: number;
+  bought: string | null;
+  boughtTrial: boolean;
+  boughtOffer: boolean;
+  failed: boolean;
+  noPrices: boolean;
+  restoreTried: boolean;
+  reason: string | null;
+  note: string | null;
+};
+
 export type RadekDashboard = {
+  /** The last 30 days; null until 20261230000000_analytics_first_run_wall.sql
+      is applied. */
+  firstRunWall: FirstRunWallRow[] | null;
   /** null until 20261110000000_analytics_first_run.sql is applied. */
   firstRun: FirstRunWindow[] | null;
   daily: DailyPoint[];
@@ -509,11 +539,44 @@ export async function loadRadekDashboard(allBuilds = false): Promise<Loaded<Rade
     } catch (err) {
       if (!(err instanceof Error && /missing|does not exist|could not find/i.test(err.message))) throw err;
     }
+    let firstRunWall: FirstRunWallRow[] | null = null;
+    try {
+      const rows = await call('loro_analytics_first_run_wall', {
+        p_from: d(30).toISOString(),
+        p_to: now.toISOString(),
+        p_all_builds: allBuilds,
+      });
+      const maybe = (v: unknown) => (v == null ? null : num(v));
+      firstRunWall = rows.map((r) => ({
+        appVersion: r.app_version ? str(r.app_version) : null,
+        startedAt: str(r.started_at),
+        wallViews: num(r.wall_views),
+        secsToTap: maybe(r.secs_to_tap),
+        tapsYear: num(r.taps_year),
+        tapsMonth: num(r.taps_month),
+        sheetsClosed: num(r.sheets_closed),
+        sheetSecs: maybe(r.sheet_secs),
+        xTaps: num(r.x_taps),
+        offerSeen: Boolean(r.offer_seen),
+        offerTaps: num(r.offer_taps),
+        bought: r.bought ? str(r.bought) : null,
+        boughtTrial: Boolean(r.bought_trial),
+        boughtOffer: Boolean(r.bought_offer),
+        failed: Boolean(r.failed),
+        noPrices: Boolean(r.no_prices),
+        restoreTried: Boolean(r.restore_tried),
+        reason: r.reason ? str(r.reason) : null,
+        note: r.note ? str(r.note) : null,
+      }));
+    } catch (err) {
+      if (!(err instanceof Error && /missing|does not exist|could not find/i.test(err.message))) throw err;
+    }
     const rt = retentionRows[0] ?? {};
     return {
       ok: true,
       data: {
         firstRun,
+        firstRunWall,
         daily: daily.map((r) => ({
           day: str(r.day),
           newInstalls: num(r.new_installs),
