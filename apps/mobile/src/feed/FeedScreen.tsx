@@ -78,7 +78,8 @@ import { SEEK_BACK_PAD_S } from './recall';
 import { SessionSavePrompt } from './SessionSavePrompt';
 import { WalkthroughCoach, type CoachCardContent } from './WalkthroughCoach';
 import { SeekBar } from './SeekBar';
-import { ShowsHome } from './ShowsHome';
+import { ShowsHome, type OpenedFrom } from './ShowsHome';
+import { WatchTime } from './WatchTime';
 import { currentCueStart } from './subtitles';
 import { WordSheet, type WordSheetData } from './WordSheet';
 
@@ -1045,6 +1046,21 @@ function FeedBody({
   }, []);
   useEffect(() => (showChips ? subscribeToHomeTab(openHome) : undefined), [showChips, openHome]);
   useEffect(() => {
+    if (showChips && active && homeOpen) track('home_shown');
+  }, [showChips, active, homeOpen]);
+  /**
+   * HOME STAYS UP UNTIL THE NEW SHELF IS THERE. A shelf's list arrives a render
+   * after it is asked for, and closing Home at the tap put the old shelf's reel
+   * on screen for that render: it was marked watched, logged as a video, and
+   * the player began to load it (every 2.1.0 session, found 2027-01-01).
+   */
+  const leavingForRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (leavingForRef.current !== collection) return;
+    leavingForRef.current = null;
+    setHomeOpen(false);
+  }, [collection]);
+  useEffect(() => {
     if (showChips) noteFeedStage(homeOpen ? 'home' : ended ? 'ended' : 'video');
   }, [showChips, homeOpen, ended]);
   /** This video's blanks, for that card. Starts over with each video. */
@@ -1329,15 +1345,17 @@ function FeedBody({
   }, [playerStatus.playing]);
 
   /** From the shows screen or the end card: this video, on its own shelf. */
-  const playShow = (video: EmbedVideo) => {
-    setHomeOpen(false);
+  const playShow = (video: EmbedVideo, from: OpenedFrom) => {
     setEnded(null);
     const shelf = collectionOf(video);
+    track('show_opened', { videoId: video.id, show: shelf, from });
     if (shelf !== collection) {
       askedRef.current = video.id;
+      leavingForRef.current = shelf;
       onSwitchShelf(shelf, null);
       return;
     }
+    setHomeOpen(false);
     const index = videos.findIndex((v) => v.id === video.id);
     if (index < 0) return;
     if (index !== activeIndex) {
@@ -1352,8 +1370,13 @@ function FeedBody({
     }
   };
   const playReels = () => {
-    if (collection !== REELS) onSwitchShelf(REELS, null);
-    else if (started) api.play();
+    track('show_opened', { show: REELS, from: 'shelf' });
+    if (collection !== REELS) {
+      leavingForRef.current = REELS;
+      onSwitchShelf(REELS, null);
+      return;
+    }
+    if (started) api.play();
     setHomeOpen(false);
   };
   const upNext = ended ? nextOnShelf(shows.filter((v) => collectionOf(v) === collectionOf(ended)), ended.id) : null;
@@ -1550,6 +1573,7 @@ function FeedBody({
             waiting={pendingTarget !== null || homeOpen}
             startSeconds={walkthrough?.startSeconds ?? (resumeAt > 0 ? resumeAt : null)}
           />
+          {activeVideo && <WatchTime videoId={activeVideo.id} youtubeId={activeVideo.youtubeId} active={live} />}
           {episodes && (
             <>
               <EpisodeProgressTracker shelf={collection} video={activeVideo} active={live} />
@@ -1585,7 +1609,7 @@ function FeedBody({
               video={ended}
               next={upNext}
               score={scoreRef.current}
-              onContinue={() => upNext && playShow(upNext)}
+              onContinue={() => upNext && playShow(upNext, 'next')}
               onLater={openHome}
             />
           )}

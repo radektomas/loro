@@ -341,7 +341,8 @@ function Subscribers({ rows: all }: { rows: SubscriberRow[] }) {
             <th className={head}>Plan</th>
             <th className={head}>Status</th>
             <th className={`${head} text-right`}>Days active</th>
-            <th className={`${head} text-right`}>Videos</th>
+            <th className={`${head} text-right`}>Videos opened</th>
+            <th className={`${head} text-right`}>Minutes</th>
             <th className={`${head} text-right`}>Words saved</th>
             <th className={`${head} text-right`}>Reviews</th>
             <th className={`${head} pr-5 text-right`}>Answers</th>
@@ -373,6 +374,7 @@ function Subscribers({ rows: all }: { rows: SubscriberRow[] }) {
                 </td>
                 <td className="px-3 py-2.5 text-right">{r.daysActiveAfter}</td>
                 <td className="px-3 py-2.5 text-right">{r.videosAfter}</td>
+                <td className="px-3 py-2.5 text-right">{r.minutesAfter == null ? '—' : fmt.format(r.minutesAfter)}</td>
                 <td className="px-3 py-2.5 text-right">{r.savedAfter}</td>
                 <td className="px-3 py-2.5 text-right">{r.reviewsAfter}</td>
                 <td className="px-3 py-2.5 pr-5 text-right">{r.answersAfter}</td>
@@ -971,7 +973,7 @@ export function RadekDashboardView({ data }: { data: RadekDashboard }) {
       <Card>
         <CardTitle
           title="Subscribers and trials"
-          hint="Everyone who completed Apple’s sheet, newest first, and what they did afterwards. “Went quiet” means one day or less of use and under five words saved."
+          hint="Everyone who completed Apple’s sheet, newest first, and what they did afterwards. “Went quiet” means one day or less of use and under five words saved. Words saved counts the Save button; words from blanks show under Answers. Minutes start with the build after 2.1."
           aside={
             data.subscribers ? (
               <span className="text-xs font-medium" style={{ color: DASH.muted }}>

@@ -20,6 +20,7 @@ import { Deck } from './scene/Deck';
 import { Mood } from './scene/Mood';
 import { PanelProvider, Rise, SceneContext, type Perch } from './scene/Panel';
 import { Wall } from './scene/Wall';
+import { notePickedShow } from '../feed/helloBus';
 import { sceneSize, type DeckScene, type RowsBox, type ShowId } from './scene/layout';
 import {
   INITIAL_FLOW,
@@ -250,6 +251,8 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
         show: stateRef.current.show ?? 'none',
       });
       storage.setOnboarded();
+      // Loro offers it on Home once they are in (feed/HomeHello.tsx).
+      if (stateRef.current.show) notePickedShow(stateRef.current.show);
       setDevOnboarding(false);
       // Arms the first-run walkthrough for the feed this hands over to.
       startTourAfterOnboarding();

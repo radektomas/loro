@@ -2,7 +2,13 @@
   "expo": {
     "name": "Loro",
     "slug": "radektomas",
-    "version": "2.1.0",
+    "version": "2.1.1",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/b91fb9e8-66c2-453e-91a5-4dbc71ec571b"
+    },
     "icon": "./assets/icon.png",
     "scheme": "loro",
     "orientation": "portrait",

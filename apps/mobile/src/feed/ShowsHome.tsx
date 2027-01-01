@@ -4,9 +4,12 @@ import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import { COLLECTIONS, REELS, collectionOf, findCollection } from '@loro/core/collections';
 import { episodeIdOf, groupEpisodes, nextOnShelf, type Episode } from '@loro/core/episodeParts';
 import type { Video } from '@loro/core/types';
+import { track } from '../platform/analytics';
 import { subscribeToHomeTab } from '../shell/tabBar';
 import { episodeProgress, lastEpisodeOf, latestWatched } from './episodeProgress';
 import { Art } from './EpisodeArt';
+import { HomeHello } from './HomeHello';
+import { clearHello, subscribeToHelloPreview, waitingHello } from './helloBus';
 import { PartsSheet } from './PartsSheet';
 import { PlayGlyph } from './PlayButton';
 
@@ -26,16 +29,19 @@ import { PlayGlyph } from './PlayButton';
  */
 type ShowVideo = Video & { youtubeId: string };
 
+/** What was tapped to open a show. 'next' is the end card's. */
+export type OpenedFrom = 'shelf' | 'continue' | 'parts' | 'loro' | 'next';
+
 export function ShowsHome({
   shows,
   topInset,
-  onPlay,
-  onReels,
+  onPlay: open,
+  onReels: openReels,
 }: {
   /** Every show's videos, in shelf order. */
   shows: readonly ShowVideo[];
   topInset: number;
-  onPlay: (video: ShowVideo) => void;
+  onPlay: (video: ShowVideo, from: OpenedFrom) => void;
   onReels: () => void;
 }) {
   const shelves = useMemo(() => {
@@ -49,6 +55,25 @@ export function ShowsHome({
 
   /** The episode whose list of parts is up. */
   const [choosing, setChoosing] = useState<Episode<ShowVideo> | null>(null);
+
+  /** The show Loro offers, for someone who has not begun one yet. */
+  const [hello, setHello] = useState<string | null>(() => (going.length === 0 ? waitingHello() : null));
+  useEffect(() => subscribeToHelloPreview(setHello), []);
+  const offered = hello ? shelves.find((s) => s.id === hello)?.videos[0] : undefined;
+  /** Anything they open themselves answers him too. */
+  const answer = (said: 'watch' | 'later' | 'other') => {
+    if (hello && offered) track('home_offer_answered', { show: hello, answer: said });
+    clearHello();
+    setHello(null);
+  };
+  const play = (from: OpenedFrom) => (video: ShowVideo) => {
+    answer(from === 'loro' ? 'watch' : 'other');
+    open(video, from);
+  };
+  const onReels = () => {
+    answer('other');
+    openReels();
+  };
 
   const scrollY = useRef(new Animated.Value(0)).current;
   const scrollRef = useRef<ScrollView>(null);
@@ -75,10 +100,10 @@ export function ShowsHome({
           What are we watching?
         </Text>
 
-        {going.length > 0 && <ContinueRow going={going} shows={shows} onPlay={onPlay} />}
+        {going.length > 0 && <ContinueRow going={going} shows={shows} onPlay={play('continue')} />}
 
         {shelves.map((shelf) => (
-          <Shelf key={shelf.id} shelf={shelf} onPlay={onPlay} onParts={setChoosing} />
+          <Shelf key={shelf.id} shelf={shelf} onPlay={play('shelf')} onParts={setChoosing} />
         ))}
 
         <Pressable
@@ -112,12 +137,22 @@ export function ShowsHome({
         <Fade id="status" from={1} to={0} />
       </Animated.View>
 
+      {hello && offered && (
+        <HomeHello
+          key={hello}
+          show={hello}
+          video={offered}
+          onWatch={() => play('loro')(offered)}
+          onLater={() => answer('later')}
+        />
+      )}
+
       {choosing && (
         <PartsSheet
           key={choosing.id}
           episode={choosing}
           current={openAt(choosing)}
-          onPlay={onPlay}
+          onPlay={play('parts')}
           onClose={() => setChoosing(null)}
         />
       )}

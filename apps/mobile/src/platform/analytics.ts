@@ -133,6 +133,11 @@ export type EventName =
   | 'tour_back'            // { outcome: right|wrong|swiped|not_loaded|no_video } — did the tour's saved word come back
   // the app itself
   | 'video_watched'
+  | 'video_time'          // { videoId, seconds } — time it really played; several rows per video, add them up (feed/WatchTime.tsx)
+  | 'home_shown'          // Home came on screen (launch, its tab, "Not now")
+  | 'show_opened'         // { videoId?, show, from: 'shelf' | 'continue' | 'parts' | 'loro' | 'next' } — a show or the reels opened by a tap
+  | 'home_offer_shown'    // { show } — Loro leaned in on Home with the show they picked (feed/HomeHello.tsx)
+  | 'home_offer_answered' // { show, answer: 'watch' | 'later' | 'other' } — other: they opened something else themselves
   | 'episode_finished'    // { videoId, part, of, right, asked } — an episode, or a part of one, watched to its end
   // THE LOOP (2026-09-07). Until this update the log stopped at
   // video_watched: nothing recorded a word being saved, a blank being
@@ -299,6 +304,9 @@ function writeQueue(events: QueuedEvent[]): void {
 // ------------------------------------------------------------------ sending
 
 let flushing = false;
+/** Asked to flush while one was out: go again after it, or an event written as
+    the app goes to the background would wait for the next launch. */
+let flushAgain = false;
 let timer: ReturnType<typeof setInterval> | null = null;
 /** Consecutive failed flushes — the poison-batch valve, see flush(). */
 let failures = 0;
@@ -321,7 +329,10 @@ const MAX_FAILURES = 5;
  * purchase.
  */
 export async function flush(): Promise<void> {
-  if (flushing) return;
+  if (flushing) {
+    flushAgain = true;
+    return;
+  }
   const supabase = getSupabase();
   if (!supabase) return; // unconfigured: the app runs anonymously, as designed
 
@@ -329,6 +340,7 @@ export async function flush(): Promise<void> {
   if (pending.length === 0) return;
 
   flushing = true;
+  let sentOk = false;
   try {
     const batch = pending.slice(0, MAX_BATCH);
     const { error } = await supabase.rpc(INGEST_FN, { p_events: batch });
@@ -369,10 +381,14 @@ export async function flush(): Promise<void> {
     failures = 0;
     const sent = new Set(batch.map((e) => e.id));
     writeQueue(readQueue().filter((e) => !sent.has(e.id)));
+    sentOk = true;
   } catch (err) {
     console.warn('[loro] analytics flush threw', err);
   } finally {
     flushing = false;
+    const again = flushAgain;
+    flushAgain = false;
+    if (again && sentOk) void flush();
   }
 }
 

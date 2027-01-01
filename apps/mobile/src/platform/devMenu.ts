@@ -17,6 +17,7 @@ import { setDevPaywallStyle, setDevPaywallVariant } from './remoteFlags';
 import { devRestartTour } from '../tour/tour';
 import { DEV_ARRIVAL_WALL_KEY, endFreePass } from '../paywall/freePass';
 import { DEV_SHOW_PAYWALL_FEEDBACK_KEY } from '../paywall/PaywallFeedback';
+import { devRaiseHomeHello } from '../feed/helloBus';
 import { setDevOnboarding } from '../onboarding/flow';
 import { mmkv, storageDriver } from './storage';
 
@@ -268,6 +269,7 @@ export function installDevMenu(): void {
         DevSettings.reload();
       },
     },
+    { name: '★★★★ SEE IT NOW · Loro offers their show (open Home first)', run: () => devRaiseHomeHello('bob') },
     { name: '★★★ NEW · Reminder ask after purchase', run: () => devRaiseReminderAsk() },
     { name: '★★★ NEW · Apple rating sheet (dev always shows it)', run: () => devRequestRating() },
     { name: "★★★ NEW · How's Loro so far? (feedback, open the Feed tab)", run: () => devRaiseFeedback() },

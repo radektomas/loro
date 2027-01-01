@@ -275,6 +275,8 @@ export type SubscriberRow = {
   savedAfter: number;
   reviewsAfter: number;
   answersAfter: number;
+  /** Null for a build that does not send it, or before the 2027-01-01 SQL. */
+  minutesAfter: number | null;
 };
 
 export type FeedbackRow = {
@@ -446,6 +448,7 @@ export async function loadRadekDashboard(allBuilds = false): Promise<Loaded<Rade
         savedAfter: num(r.saved_after),
         reviewsAfter: num(r.reviews_after),
         answersAfter: num(r.answers_after),
+        minutesAfter: r.minutes_after == null ? null : num(r.minutes_after),
       }));
     } catch (err) {
       // The migration not applied yet: the rest of the page still renders.
